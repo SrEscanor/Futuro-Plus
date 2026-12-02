@@ -132,6 +132,53 @@
     color: var(--blue);
 }
 
+/* problemas e sugestões do botão "Relatar" de todas as páginas */
+.com-novidade-icone--problema {
+    background: #fdecec;
+    color: #c43030;
+}
+
+.com-novidade-icone--sugestao {
+    background: #fff4dc;
+    color: #b86e00;
+}
+
+/* resolvido fica mais apagado, menos os botões */
+.com-novidade--resolvida > .com-novidade-icone,
+.com-novidade--resolvida > .com-novidade-corpo {
+    opacity: 0.72;
+}
+
+.com-novidade--resolvida .com-texto {
+    background: #f3f4f8;
+}
+
+.com-relato-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px 14px;
+    margin-top: 8px;
+    font-size: 12.5px;
+    color: var(--ink-soft);
+}
+
+.com-relato-meta span {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    min-width: 0;
+}
+
+.com-relato-meta svg {
+    flex-shrink: 0;
+}
+
+.com-relato-meta code {
+    font: 600 12px Consolas, ui-monospace, monospace;
+    color: var(--blue-dark);
+    overflow-wrap: anywhere;
+}
+
 .com-novidade-topo {
     display: flex;
     flex-wrap: wrap;
@@ -154,6 +201,14 @@
 
 .com-tipo--duvida {
     color: var(--blue-dark);
+}
+
+.com-tipo--problema {
+    color: #b42318;
+}
+
+.com-tipo--sugestao {
+    color: #b86e00;
 }
 
 .com-estrelas {
@@ -193,6 +248,10 @@
 
 .com-situacao--apagada {
     color: var(--red);
+}
+
+.com-situacao--aberto {
+    color: #b42318;
 }
 
 .com-editada {

@@ -8,6 +8,8 @@
 // Depois, window.teste.mostrar({ ... }) monta de novo com variações:
 //
 //     teste.mostrar({ aba: 'historico' })     // abre direto no Histórico (#historico)
+//     teste.mostrar({ aba: 'relatos' })       // abre no filtro Problemas e sugestões (#relatos, link do push)
+//     teste.mostrar({ falhar: 'relatos' })    // só a lista dos relatos dá erro (índice ainda sendo criado)
 //     teste.mostrar({ vazio: true })          // nada ainda (antes do deploy das funções)
 //     teste.mostrar({ muitos: 260 })          // histórico grande: filtro procura nos mais antigos
 //     teste.mostrar({ vistos: true })         // tudo já visto: nada em destaque
@@ -40,7 +42,21 @@ function dadosDeExemplo(agora = Date.now()) {
             texto: 'Curso puxado, mas vale muito a pena. As aulas práticas na cozinha experimental são o ponto alto.' },
         { id: 'avaliacao_u3_a4_c4', tipo: 'avaliacao', em: iso(60 * 52), unidadeId: 'u3', unidadeNome: 'Etec Sebrae', itemId: 'a4_c4',
             nome: 'Caio Ramos', curso: 'Administração', ano: 2023, nota: 1, apagada: true, link: link('u3', 'quem-estudou'),
-            texto: 'Escola horrível, ninguém deveria estudar aqui. Chama no meu perfil que eu vendo apostila.' }
+            texto: 'Escola horrível, ninguém deveria estudar aqui. Chama no meu perfil que eu vendo apostila.' },
+        // problemas e sugestões do botão "Relatar" (functions/relatos.py)
+        { id: 'relato_a1', tipo: 'relato', subtipo: 'problema', em: iso(5), nome: 'Larissa Gomes', autorUid: 'larissa',
+            pagina: 'cursos.html?eixo=gestao-e-negocios', paginaTitulo: 'Cursos', resolvido: false, link: 'admin-comunidade.html#relatos',
+            aparelho: { tipo: 'Celular', sistema: 'Android', navegador: 'Chrome', largura: 390, altura: 844 },
+            texto: 'Cliquei em "Ver unidades" no curso de Administração e a lista ficou carregando sem parar.' },
+        { id: 'relato_b2', tipo: 'relato', subtipo: 'sugestao', em: iso(125), nome: 'Thiago Nunes', autorUid: 'thiago',
+            pagina: 'noticias.html', paginaTitulo: 'Notícias', resolvido: false, link: 'admin-comunidade.html#relatos',
+            aparelho: { tipo: 'Computador', sistema: 'Windows', navegador: 'Edge', largura: 1366, altura: 657 },
+            texto: 'Seria legal poder salvar uma notícia para ler depois,\ntipo um botão de favoritar.' },
+        { id: 'relato_c3', tipo: 'relato', subtipo: 'problema', em: iso(60 * 21), nome: 'Rafa Moreira', autorUid: 'rafa',
+            pagina: 'instituicao.html?u=273#duvidas', paginaTitulo: 'Etec Jorge Street', link: 'admin-comunidade.html#relatos',
+            resolvido: true, resolvidoPor: 'rui.admin@exemplo.com', resolvidoEm: iso(60 * 3),
+            aparelho: { tipo: 'Celular', sistema: 'iOS', navegador: 'Safari', largura: 375, altura: 812 },
+            texto: 'O mapa da escola não abre no iPhone.' }
     ];
 
     const escritoCaio = iso(60 * 52);
@@ -146,7 +162,7 @@ async function mostrar(opcoes = {}) {
 
     await conferirQueACopiaEstaCompleta();
     await montarPagina('/admin-comunidade.html', '/admin-comunidade.js');
-    history.replaceState(null, '', `/admin-comunidade.html${opcoes.aba === 'historico' ? '#historico' : ''}`);
+    history.replaceState(null, '', `/admin-comunidade.html${opcoes.aba ? `#${opcoes.aba}` : ''}`);
     await carregarComDadosSimulados('/assets/js/admin-nav-contador.js');
     await carregarComDadosSimulados('/assets/js/admin-comunidade.js');
 

@@ -3,7 +3,9 @@
 // (webApp/testes/painel-comunidade.js) troca este arquivo por
 // testes/comunidade-dados-simulado.js, com as mesmas funções.
 //
-//   avisos_admin            avaliação ou dúvida nova (aba Novidades)
+//   avisos_admin            avaliação ou dúvida nova e os problemas e
+//                           sugestões do botão "Relatar" de todas as páginas
+//                           (aba Novidades)
 //   comunidade_historico    tudo o que aconteceu nos comentários, notas e
 //                           dúvidas, com cópia do que foi apagado (aba
 //                           Histórico)
@@ -12,7 +14,9 @@
 //                           O sino do site usa o mesmo campo.
 //
 // As duas coleções só são gravadas pelas funções do servidor
-// (functions/comunidade.py); pelo site, o admin só lê.
+// (functions/comunidade.py e functions/relatos.py); pelo site, o admin só
+// lê. O "resolvido" dos relatos também passa pelo servidor
+// (resolverRelato).
 import { auth, db } from './firebase-config.js';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { Timestamp, collection, doc, getCountFromServer, getDoc, query, setDoc, where } from 'firebase/firestore';
@@ -20,6 +24,10 @@ import { paginaDoHistorico } from './historico-paginas.js';
 
 const AVISOS = 'avisos_admin';
 const HISTORICO = 'comunidade_historico';
+
+const RESOLVER_RELATO_URL = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
+    ? 'http://127.0.0.1:5001/futuroplus-bce54/southamerica-east1/resolver_relato'
+    : 'https://southamerica-east1-futuroplus-bce54.cloudfunctions.net/resolver_relato';
 
 // Avisa quem está logado, se é administrador e até quando já viu as
 // novidades: aoMudar({ usuario, ehAdmin, vistosEm }).
@@ -52,6 +60,27 @@ export function listarAvisos({ quantos = 30, depois = null } = {}) {
 
 export function listarHistoricoPagina({ quantos = 100, depois = null } = {}) {
     return paginaDoHistorico(HISTORICO, { quantos, depois });
+}
+
+// Só os problemas e sugestões (filtro "Problemas e sugestões"), do mais novo
+// para o mais antigo, mesmo que tenham chegado muitas avaliações depois.
+export function listarRelatos({ quantos = 30, depois = null } = {}) {
+    return paginaDoHistorico(AVISOS, { quantos, depois, onde: [['tipo', 'relato']] });
+}
+
+// "Marcar como resolvido" (true) ou "Reabrir" (false): devolve
+// { resolvido, resolvidoPor, resolvidoEm } como ficou gravado.
+export async function resolverRelato(id, resolvido) {
+    const usuario = auth.currentUser;
+    if (!usuario) throw new Error('Sua sessão terminou. Entre de novo com a conta de administrador.');
+    const resposta = await fetch(RESOLVER_RELATO_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await usuario.getIdToken()}` },
+        body: JSON.stringify({ id, resolvido })
+    });
+    const dados = await resposta.json().catch(() => ({}));
+    if (!resposta.ok) throw new Error(dados.erro || 'Não deu para salvar agora. Tente de novo.');
+    return dados;
 }
 
 // "Marcar tudo como visto": devolve a hora gravada (ISO)

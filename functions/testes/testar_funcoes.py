@@ -31,6 +31,7 @@ with mock.patch.object(firebase_admin, "initialize_app"):
     import main  # noqa: E402
 import comunidade  # noqa: E402
 import demanda  # noqa: E402
+import relatos  # noqa: E402
 import noticias  # noqa: E402
 import flask  # noqa: E402
 import requests  # noqa: E402
@@ -803,6 +804,143 @@ def testar_comunidade():
 
 
 # --------------------------------------------------------------------------
+# Relatar problema ou sugestão (botão de todas as páginas)
+# --------------------------------------------------------------------------
+
+def testar_relatos():
+    print("relatar problema ou sugestão")
+    docs = {
+        "usuarios/aluno1": {"nome": "Marina", "sobrenome": "Souza"},
+        "usuarios/aluno2": {},
+        "usuarios/admin1": {"nome": "Ana", "admin": True},
+        "usuarios/admin2": {"nome": "Rui", "admin": True},
+        "fcm_tokens/tok-admin1": {"uid": "admin1"},
+        "fcm_tokens/tok-admin2": {"uid": "admin2"},
+        "fcm_tokens/tok-aluno1": {"uid": "aluno1"},
+        "avisos_admin/avaliacao_u1_c1": {"tipo": "avaliacao", "nome": "Bia"},
+    }
+    pushes = []
+
+    def enviar(mensagem):
+        pushes.append({"tokens": sorted(mensagem.tokens), **mensagem.data})
+        return SimpleNamespace(responses=[SimpleNamespace(success=True, exception=None) for _ in mensagem.tokens])
+
+    simulacoes = [
+        mock.patch.object(main.firestore, "client", return_value=Banco(docs)),
+        mock.patch.object(main.firebase_auth, "verify_id_token",
+                          side_effect=lambda token: {"uid": token, "email_verified": token != "sem-confirmar"}),
+        mock.patch.object(main.firebase_auth, "get_user", side_effect=lambda uid: SimpleNamespace(email=f"{uid}@exemplo.com")),
+        mock.patch.object(main.messaging, "send_each_for_multicast", side_effect=enviar),
+    ]
+    for s in simulacoes:
+        s.start()
+    relatos_gravados = lambda: sorted(c for c in docs if c.startswith("avisos_admin/relato_"))  # noqa: E731
+    problema = {
+        "tipo": "problema",
+        "texto": "Cliquei em \"Ver unidades\" no curso de Administração\r\n\n\n\ne a lista ficou carregando.",
+        "pagina": "cursos.html?eixo=gestao-e-negocios#grid-cursos",
+        "paginaTitulo": "Cursos",
+        "aparelho": {"tipo": "Celular", "sistema": "Android", "navegador": "Chrome", "largura": 390, "altura": 844},
+    }
+    try:
+        status, resposta = chamar(main.enviar_relato, problema, token=None)
+        conferir("sem login o relato não entra", status == 401 and not relatos_gravados(), resposta)
+        status, resposta = chamar(main.enviar_relato, problema, token="sem-confirmar")
+        conferir("conta com o e-mail ainda sem confirmar também não", status == 403 and not relatos_gravados(), resposta)
+
+        for corpo, motivo in (({**problema, "tipo": "elogio"}, "tipo que não existe"),
+                              ({**problema, "texto": "  bug  "}, "texto curto demais"),
+                              ({**problema, "texto": "x" * 1001}, "texto longo demais"),
+                              ({**problema, "pagina": "javascript:alert(1)"}, "endereço que não é página do site"),
+                              ({**problema, "pagina": "https://outro-site.com/cursos.html"}, "endereço de outro site")):
+            status, resposta = chamar(main.enviar_relato, corpo, token="aluno1")
+            conferir(f"recusa {motivo}, com a mensagem para o formulário",
+                     status == 400 and resposta.get("erro") and not relatos_gravados(), resposta)
+        conferir("relato recusado não gasta o limite do dia", "relatos_limite/aluno1" not in docs)
+
+        status, resposta = chamar(main.enviar_relato, problema, token="aluno1")
+        conferir("relato certo é gravado", status == 200 and relatos_gravados() == [f"avisos_admin/{resposta.get('id')}"],
+                 resposta)
+        aviso = docs[f"avisos_admin/{resposta['id']}"]
+        conferir("com o tipo, a página exata, o título e quem mandou (nome e sobrenome do perfil)",
+                 (aviso.get("tipo"), aviso.get("subtipo"), aviso.get("pagina"), aviso.get("paginaTitulo"),
+                  aviso.get("nome"), aviso.get("autorUid"))
+                 == ("relato", "problema", "cursos.html?eixo=gestao-e-negocios#grid-cursos", "Cursos", "Marina Souza", "aluno1"),
+                 aviso)
+        conferir("o texto guarda as quebras de linha, sem linhas em branco demais",
+                 aviso.get("texto") == "Cliquei em \"Ver unidades\" no curso de Administração\n\ne a lista ficou carregando.",
+                 aviso.get("texto"))
+        conferir("o aparelho vai junto",
+                 aviso.get("aparelho") == {"tipo": "Celular", "sistema": "Android", "navegador": "Chrome",
+                                           "largura": 390, "altura": 844}, aviso.get("aparelho"))
+        conferir("aberto, com a hora do servidor e o link do painel",
+                 aviso.get("resolvido") is False and aviso.get("em") is main.firestore.SERVER_TIMESTAMP
+                 and aviso.get("link") == "admin-comunidade.html#relatos", aviso)
+        conferir("o push vai só para os aparelhos dos admins, já abrindo o filtro dos relatos",
+                 len(pushes) == 1 and pushes[0]["tokens"] == ["tok-admin1", "tok-admin2"]
+                 and pushes[0]["link"] == "admin-comunidade.html#relatos", pushes)
+        conferir("título e texto do push",
+                 pushes[0]["titulo"] == "Novo problema na página Cursos"
+                 and pushes[0]["mensagem"].startswith("Marina Souza: “Cliquei em \"Ver unidades\""), pushes[0])
+
+        pushes.clear()
+        sugestao = {"tipo": "sugestao", "texto": "Poder filtrar os cursos por período.",
+                    "pagina": "noticia.html?id=abc#<script>", "paginaTitulo": "",
+                    "aparelho": {"tipo": "Geladeira", "sistema": "S" * 80, "largura": "999", "altura": 0}}
+        status, resposta = chamar(main.enviar_relato, sugestao, token="admin1")
+        aviso = docs.get(f"avisos_admin/{resposta.get('id')}", {})
+        conferir("a parte estranha depois do # sai, e o resto do endereço fica",
+                 status == 200 and aviso.get("pagina") == "noticia.html?id=abc", aviso)
+        conferir("sem título, fica o nome da página", aviso.get("paginaTitulo") == "noticia", aviso)
+        conferir("aparelho estranho é limpo", aviso.get("aparelho") == {"sistema": "S" * 30}, aviso.get("aparelho"))
+        conferir("quem é admin e manda sugestão não recebe o push da própria sugestão",
+                 len(pushes) == 1 and pushes[0]["tokens"] == ["tok-admin2"]
+                 and pushes[0]["titulo"] == "Nova sugestão na página noticia", pushes)
+        status, resposta = chamar(main.enviar_relato, sugestao, token="aluno2")
+        conferir("conta sem nome no perfil", docs[f"avisos_admin/{resposta['id']}"].get("nome") == "Conta sem nome")
+
+        for _ in range(relatos.LIMITE_POR_DIA - 1):
+            chamar(main.enviar_relato, problema, token="aluno1")
+        status, resposta = chamar(main.enviar_relato, problema, token="aluno1")
+        conferir(f"o {relatos.LIMITE_POR_DIA + 1}º relato do dia é recusado com aviso",
+                 status == 429 and "Amanhã" in resposta.get("erro", ""), resposta)
+        docs["relatos_limite/aluno1"]["data"] = "2026-01-01"
+        status, _ = chamar(main.enviar_relato, problema, token="aluno1")
+        conferir("no dia seguinte dá para mandar de novo", status == 200)
+        meia_noite = datetime(2026, 12, 3, 2, 30, tzinfo=timezone.utc)  # 23h30 do dia 2 em São Paulo
+        relatos.dentro_do_limite(Banco(docs), "aluno9", agora=meia_noite)
+        conferir("o dia do limite é o de São Paulo", docs["relatos_limite/aluno9"]["data"] == "2026-12-02",
+                 docs["relatos_limite/aluno9"])
+
+        id_relato = relatos_gravados()[0].split("/")[1]
+        status, _ = chamar(main.resolver_relato, {"id": id_relato, "resolvido": True}, token="aluno1")
+        conferir("quem não é admin não marca como resolvido", status == 403 and docs[f"avisos_admin/{id_relato}"]["resolvido"] is False)
+        status, resposta = chamar(main.resolver_relato, {"id": id_relato, "resolvido": True}, token="admin2")
+        marcado = docs[f"avisos_admin/{id_relato}"]
+        conferir("admin marca como resolvido, com o e-mail e a hora",
+                 status == 200 and marcado["resolvido"] is True and marcado.get("resolvidoPor") == "admin2@exemplo.com"
+                 and isinstance(marcado.get("resolvidoEm"), datetime)
+                 and resposta.get("resolvidoEm") == marcado["resolvidoEm"].isoformat(), (resposta, marcado))
+        status, resposta = chamar(main.resolver_relato, {"id": id_relato, "resolvido": False}, token="admin1")
+        reaberto = docs[f"avisos_admin/{id_relato}"]
+        conferir("reabrir volta para aberto e tira quem resolveu",
+                 status == 200 and reaberto["resolvido"] is False and "resolvidoPor" not in reaberto
+                 and "resolvidoEm" not in reaberto and reaberto.get("texto"), reaberto)
+        for corpo, esperado, motivo in (({"id": "avaliacao_u1_c1", "resolvido": True}, 400, "aviso que não é relato"),
+                                        ({"id": "relato_naoexiste", "resolvido": True}, 404, "relato que não existe"),
+                                        ({"id": id_relato, "resolvido": "sim"}, 400, "valor que não é sim ou não")):
+            status, _ = chamar(main.resolver_relato, corpo, token="admin1")
+            conferir(f"recusa {motivo}", status == esperado, status)
+        docs["avisos_admin/relato_disfarcado"] = {"tipo": "avaliacao"}
+        status, _ = chamar(main.resolver_relato, {"id": "relato_disfarcado", "resolvido": True}, token="admin1")
+        conferir("id com cara de relato, mas de outro aviso, também", status == 404
+                 and "resolvido" not in docs["avisos_admin/relato_disfarcado"])
+    finally:
+        for s in simulacoes:
+            s.stop()
+
+
+# --------------------------------------------------------------------------
 # Exclusão de conta (30 dias depois do pedido)
 # --------------------------------------------------------------------------
 
@@ -815,6 +953,7 @@ def testar_exclusao_de_conta():
         "usuarios/u1/certificados/c1": {"caminho": "certificados/u1/c1.webp"},
         "chat_sessions/u1": {"itens": ["oi"]},
         "chat_limites/u1": {"data": "2026-11-25", "contagem": 3},
+        "relatos_limite/u1": {"data": "2026-11-25", "contagem": 1},
         "fcm_tokens/token-celular": {"uid": "u1"},
         "fcm_tokens/token-computador": {"uid": "u1"},
         "fcm_tokens/token-visitante": {"uid": None},
@@ -837,8 +976,8 @@ def testar_exclusao_de_conta():
         conferir("a conta vencida sai do login, do perfil e do mural (com a imagem)",
                  apagadas == ["u1"] and "usuarios/u1" not in docs and "usuarios/u1/certificados/c1" not in docs
                  and not arquivos, apagadas)
-        conferir("a conversa com o assistente e o contador do dia saem junto",
-                 "chat_sessions/u1" not in docs and "chat_limites/u1" not in docs)
+        conferir("a conversa com o assistente e os contadores do dia saem junto",
+                 "chat_sessions/u1" not in docs and "chat_limites/u1" not in docs and "relatos_limite/u1" not in docs)
         conferir("os códigos de notificação da conta saem, os de visitante e de outra conta ficam",
                  sorted(c for c in docs if c.startswith("fcm_tokens/")) == ["fcm_tokens/token-u2", "fcm_tokens/token-visitante"])
         conferir("a avaliação publicada fica", "instituicoes/x/comentarios/u1_c1" in docs)
@@ -855,5 +994,6 @@ if __name__ == "__main__":
     testar_capas()
     testar_noticias()
     testar_comunidade()
+    testar_relatos()
     testar_exclusao_de_conta()
     print("TUDO CERTO")

@@ -10,6 +10,10 @@
 //     notaAntes, perguntaTexto, perguntaAutorNome, respostasApagadas)
 //   aviso: tipo (avaliacao | duvida), em, unidadeId, unidadeNome, itemId,
 //     nome, texto, nota, curso, ano, respostas, apagada, editada, link
+//   relato (aviso com tipo relato, functions/relatos.py): subtipo (problema
+//     | sugestao), em, nome, autorUid, texto, pagina, paginaTitulo,
+//     aparelho { tipo, sistema, navegador, largura, altura }, resolvido,
+//     resolvidoPor, resolvidoEm, link
 import { normalizar } from './historico-filtros.js';
 
 // [texto, cor] de cada ação (as cores são as dos outros históricos)
@@ -121,3 +125,19 @@ export function situacaoDaDuvida(aviso) {
 }
 
 export const avisoNovo = (aviso, vistosEm) => Boolean(aviso.em) && (!vistosEm || String(aviso.em) > String(vistosEm));
+
+// O endereço da página do relato, só se for uma página do próprio site
+// ("cursos.html?eixo=...#parte"); qualquer outra coisa vira vazio e o botão
+// "Abrir a página" não aparece. O servidor já confere, aqui é de novo.
+export function paginaDoRelato(pagina) {
+    const texto = String(pagina ?? '').trim();
+    return /^[a-z0-9-]+\.html(\?[^\s#<>"']*)?(#[a-z0-9-]+)?$/i.test(texto) ? texto : '';
+}
+
+// "Celular · Android · Chrome · tela 390 × 844"
+export function textoDoAparelho(aparelho = {}) {
+    const tela = aparelho.largura && aparelho.altura ? `tela ${aparelho.largura} × ${aparelho.altura}` : '';
+    return [aparelho.tipo, aparelho.sistema, aparelho.navegador, tela].filter(Boolean).join(' · ');
+}
+
+export const relatoAberto = (aviso) => aviso.tipo === 'relato' && aviso.resolvido !== true;

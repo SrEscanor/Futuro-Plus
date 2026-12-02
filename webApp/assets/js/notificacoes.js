@@ -352,11 +352,28 @@ function trecho(texto, limite) {
     return limpo.length <= limite ? limpo : `${limpo.slice(0, limite - 1).trimEnd()}…`;
 }
 
+// problema ou sugestão do botão "Relatar" de qualquer página
+// (functions/relatos.py): o clique abre o filtro dos relatos no painel
+function itemDoRelato(aviso, criadoEm, vistosEm) {
+    const pagina = aviso.paginaTitulo || aviso.pagina || 'do site';
+    return {
+        id: `equipe-${aviso.id}`,
+        equipe: true,
+        jaVista: Boolean(vistosEm) && criadoEm <= vistosEm,
+        titulo: `${aviso.subtipo === 'problema' ? 'Novo problema' : 'Nova sugestão'} na página ${pagina}`,
+        estrelas: 0,
+        mensagem: `${aviso.nome || 'Alguém'}: “${trecho(aviso.texto, 140)}”`,
+        chamada: aviso.resolvido ? '' : 'Ver no painel →',
+        criadoEm,
+        link: aviso.link || 'admin-comunidade.html#relatos'
+    };
+}
+
 // Para quem é admin: as avaliações e dúvidas novas das páginas das
-// instituições (avisos_admin, gravados pelo servidor, ver
-// functions/comunidade.py) entram no sino marcadas "Para a equipe". Contam
-// como lidas as de antes do último "visto" (avisosAdminVistosEm, o mesmo do
-// painel Admin · Comunidade).
+// instituições e os problemas e sugestões do botão "Relatar" (avisos_admin,
+// gravados pelo servidor, ver functions/comunidade.py e functions/relatos.py)
+// entram no sino marcadas "Para a equipe". Contam como lidas as de antes do
+// último "visto" (avisosAdminVistosEm, o mesmo do painel Admin · Comunidade).
 async function avisosDaEquipe(dados) {
     if (dados.admin !== true) return [];
     try {
@@ -364,6 +381,7 @@ async function avisosDaEquipe(dados) {
         const vistosEm = dados.avisosAdminVistosEm || '';
         return snap.docs.map((d) => ({ id: d.id, ...d.data() })).filter((a) => !a.apagada).map((aviso) => {
             const criadoEm = aviso.em?.toDate ? aviso.em.toDate().toISOString() : '';
+            if (aviso.tipo === 'relato') return itemDoRelato(aviso, criadoEm, vistosEm);
             const unidade = aviso.unidadeNome || 'uma instituição';
             const etecOuFatec = /^(etec|fatec)\b/i.test(unidade);
             const avaliacao = aviso.tipo === 'avaliacao';

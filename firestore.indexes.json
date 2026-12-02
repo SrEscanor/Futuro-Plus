@@ -9,6 +9,14 @@
       ]
     },
     {
+      "collectionGroup": "avisos_admin",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "tipo", "order": "ASCENDING" },
+        { "fieldPath": "em", "order": "DESCENDING" }
+      ]
+    },
+    {
       "collectionGroup": "noticias_historico",
       "queryScope": "COLLECTION",
       "fields": [

@@ -12,6 +12,7 @@ from firebase_admin import firestore, auth as firebase_auth, storage, messaging
 from firebase_functions import https_fn, options, scheduler_fn, firestore_fn
 
 import comunidade
+import relatos
 
 # Inicializa o Firebase apenas uma vez e de forma leve
 if not firebase_admin._apps:
@@ -352,9 +353,10 @@ def _excluir_conta_por_completo(db, uid):
                 print(f"Erro ao apagar certificado {caminho} de {uid}: {erro_storage}")
         cert_doc.reference.delete()
 
-    # a conversa com o assistente e o limite do dia (o id dos dois é o uid)
+    # a conversa com o assistente e os limites do dia (o id de todos é o uid)
     db.collection("chat_sessions").document(uid).delete()
     db.collection("chat_limites").document(uid).delete()
+    db.collection(relatos.LIMITES).document(uid).delete()
 
     # O código de notificação (token do FCM) de cada aparelho em que a pessoa
     # ativou os avisos. Sem apagar, o aparelho seguiria recebendo os avisos
@@ -506,6 +508,74 @@ def historico_dos_comentarios(event) -> None:
 )
 def historico_das_duvidas(event) -> None:
     comunidade.processar_duvida(firestore.client(), event, _push_para_os_admins)
+
+
+def _resposta_json(status, dados):
+    return https_fn.Response(json.dumps(dados), status=status, headers={"Content-Type": "application/json"})
+
+
+@https_fn.on_request(
+    cors=options.CorsOptions(cors_origins="*", cors_methods=["get", "post"]),
+    region=options.SupportedRegion.SOUTHAMERICA_EAST1,
+    max_instances=3,
+    memory=options.MemoryOption.MB_256,
+    timeout_sec=30,
+)
+def enviar_relato(req: https_fn.Request) -> https_fn.Response:
+    """Botão "Relatar problema ou sugestão" de todas as páginas do site:
+    grava o relato com a página exata e avisa os admins (painel Admin ·
+    Comunidade, sino e push). Só quem entrou na conta, com o e-mail
+    confirmado, e até relatos.LIMITE_POR_DIA por dia. Ver relatos.py."""
+    if req.method == "OPTIONS":
+        return https_fn.Response(status=204)
+
+    cabecalho_auth = req.headers.get("Authorization", "")
+    if not cabecalho_auth.startswith("Bearer "):
+        return _resposta_json(401, {"erro": "Entre na sua conta para mandar o relato."})
+    try:
+        token = firebase_auth.verify_id_token(cabecalho_auth.removeprefix("Bearer ").strip())
+    except Exception:
+        return _resposta_json(401, {"erro": "Sua sessão terminou. Entre de novo na conta e tente outra vez."})
+    if token.get("email_verified") is not True:
+        return _resposta_json(403, {"erro": "Confirme o seu e-mail antes de mandar um relato."})
+
+    try:
+        status, dados = relatos.enviar(firestore.client(), token["uid"], req.get_json(silent=True) or {},
+                                       _push_para_os_admins)
+        return _resposta_json(status, dados)
+    except Exception as erro:
+        print(f"Erro ao gravar o relato: {erro}")
+        return _resposta_json(500, {"erro": "Não deu para mandar agora. Tente de novo em alguns minutos."})
+
+
+@https_fn.on_request(
+    cors=options.CorsOptions(cors_origins="*", cors_methods=["get", "post"]),
+    region=options.SupportedRegion.SOUTHAMERICA_EAST1,
+    max_instances=2,
+    memory=options.MemoryOption.MB_256,
+    timeout_sec=30,
+)
+def resolver_relato(req: https_fn.Request) -> https_fn.Response:
+    """Botões "Marcar como resolvido" e "Reabrir" dos problemas e sugestões
+    no painel Admin · Comunidade. Só admin; grava o e-mail de quem
+    resolveu."""
+    if req.method == "OPTIONS":
+        return https_fn.Response(status=204)
+
+    try:
+        db = firestore.client()
+        uid, erro = _exigir_admin(req, db)
+        if erro:
+            return erro
+        try:
+            email = firebase_auth.get_user(uid).email or ""
+        except Exception:
+            email = ""
+        status, dados = relatos.resolver(db, email, req.get_json(silent=True) or {})
+        return _resposta_json(status, dados)
+    except Exception as erro:
+        print(f"Erro ao marcar o relato: {erro}")
+        return _resposta_json(500, {"erro": "Não deu para salvar agora. Tente de novo em alguns minutos."})
 
 
 def _exigir_admin(req, db):

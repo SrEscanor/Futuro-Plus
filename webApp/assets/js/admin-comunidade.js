@@ -1,20 +1,29 @@
 // Painel Admin · Comunidade: o que acontece nos comentários (com nota) e nas
-// dúvidas das páginas das instituições.
+// dúvidas das páginas das instituições, e os problemas e sugestões que
+// chegam pelo botão "Relatar" de todas as páginas do site.
 //
-//   Novidades  avaliações e dúvidas novas (as que chegaram depois do último
-//              "Marcar tudo como visto" ficam em destaque), com atalho para
-//              responder na página da instituição.
+//   Novidades  avaliações, dúvidas, problemas e sugestões novos (os que
+//              chegaram depois do último "Marcar tudo como visto" ficam em
+//              destaque), com atalho para responder na página da
+//              instituição. O filtro "Problemas e sugestões" lê só os
+//              relatos (mesmo que tenham chegado muitas avaliações depois),
+//              com "Marcar como resolvido" e "Abrir a página". Abre direto
+//              nele com admin-comunidade.html#relatos (link do push e do
+//              sino).
 //   Histórico  tudo, inclusive o que foi apagado (com o texto guardado) e
 //              quem apagou, com busca e filtros (Quando, Quem, O que fez e
 //              Instituição). Abre direto com admin-comunidade.html#historico.
 //
-// Quem grava é o servidor (functions/comunidade.py). Os dados chegam só por
-// comunidade-dados.js (o roteiro de teste troca esse arquivo por uma cópia
-// de mentira).
-import { listarAvisos, listarHistoricoPagina, marcarAvisosVistos, observarAdmin, sairDaConta } from './comunidade-dados.js';
+// Quem grava é o servidor (functions/comunidade.py e functions/relatos.py).
+// Os dados chegam só por comunidade-dados.js (o roteiro de teste troca esse
+// arquivo por uma cópia de mentira).
+import {
+    listarAvisos, listarHistoricoPagina, listarRelatos, marcarAvisosVistos, observarAdmin, resolverRelato, sairDaConta
+} from './comunidade-dados.js';
 import {
     ACOES_COMUNIDADE, APAGADOS, avisoNovo, chaveDoConteudo, chavesApagadas, corDaAcao, detalheDaAcao, diaDoAviso,
-    linkDaUnidade, preposicaoNa, preposicaoSobre, situacaoDaDuvida, textoDaAcao, textoDeBusca
+    linkDaUnidade, paginaDoRelato, preposicaoNa, preposicaoSobre, relatoAberto, situacaoDaDuvida, textoDaAcao,
+    textoDeBusca, textoDoAparelho
 } from './comunidade-util.js';
 import { historicoComFiltros, unicos } from './historico-filtros.js';
 import { dataHora, haQuantoTempo } from './noticias-proprias-util.js';
@@ -30,7 +39,18 @@ const estado = {
     carregandoAvisos: false,
     erroAvisos: false,
     mostrar: 'tudo',
+    // filtro "Problemas e sugestões": lido à parte, com a própria paginação
+    relatos: { itens: [], cursor: null, haMais: false, carregando: false, erro: false },
+    // relatos com "Marcar como resolvido" ou "Reabrir" a caminho do servidor
+    salvando: new Set(),
     historico: null
+};
+
+const ICONES = {
+    problema: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.2M12 17h.01"/></svg>',
+    sugestao: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-3.6 10.8c.7.5 1.1 1.3 1.1 2.2h5c0-.9.4-1.7 1.1-2.2A6 6 0 0 0 12 3z"/></svg>',
+    pino: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 21s-6.5-5.6-6.5-11a6.5 6.5 0 0 1 13 0c0 5.4-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.4"/></svg>',
+    aparelho: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="7" y="2.5" width="10" height="19" rx="2.5"/><path d="M11 18h2"/></svg>'
 };
 
 function escapeHtml(texto) {
@@ -57,7 +77,58 @@ const linkExterno = (href, texto, classe = '') => `<a${classe ? ` class="${class
 // Novidades
 // ========================================================
 
+// problema ou sugestão do botão "Relatar": quem mandou, de qual página
+// (com o endereço exato) e de qual aparelho
+function cartaoDoRelato(aviso) {
+    const tipo = aviso.subtipo === 'problema' ? 'problema' : 'sugestao';
+    const problema = tipo === 'problema';
+    const nova = avisoNovo(aviso, estado.vistosEm);
+    const resolvido = aviso.resolvido === true;
+    const pagina = paginaDoRelato(aviso.pagina);
+    const titulo = escapeHtml(aviso.paginaTitulo || aviso.pagina || 'do site');
+    const nomeDaPagina = pagina ? linkExterno(pagina, titulo) : `<strong>${titulo}</strong>`;
+
+    // a hora em que foi resolvido fica no balão do mouse: ao lado da hora do
+    // relato, duas horas na mesma linha confundiam
+    const quem = aviso.resolvidoPor ? ` por ${escapeHtml(aviso.resolvidoPor)}` : '';
+    const quando = aviso.resolvidoEm ? ` title="Resolvido em ${escapeHtml(dataHora(aviso.resolvidoEm))}"` : '';
+    const situacao = resolvido
+        ? `<span class="com-situacao com-situacao--ok"${quando}>Resolvido${quem}</span>`
+        : '<span class="com-situacao com-situacao--aberto">Aberto</span>';
+
+    const salvando = estado.salvando.has(aviso.id);
+    const ocupado = salvando ? ' disabled aria-busy="true"' : '';
+    const botao = resolvido
+        ? `<button type="button" class="btn btn-secundario" data-resolver="${escapeHtml(aviso.id)}" data-valor="nao"${ocupado}>${salvando ? 'Salvando…' : 'Reabrir'}</button>`
+        : `<button type="button" class="btn btn-primario" data-resolver="${escapeHtml(aviso.id)}" data-valor="sim"${ocupado}>${salvando ? 'Salvando…' : 'Marcar como resolvido'}</button>`;
+    const abrir = pagina ? linkExterno(pagina, 'Abrir a página', 'btn btn-secundario') : '';
+
+    const aparelho = textoDoAparelho(aviso.aparelho);
+    const meta = [
+        aviso.pagina ? `<span>${ICONES.pino}<code>${escapeHtml(aviso.pagina)}</code></span>` : '',
+        aparelho ? `<span>${ICONES.aparelho}${escapeHtml(aparelho)}</span>` : ''
+    ].join('');
+
+    return `
+        <li class="com-novidade${nova ? ' com-novidade--nova' : ''}${resolvido ? ' com-novidade--resolvida' : ''}">
+            <span class="com-novidade-icone com-novidade-icone--${tipo}" aria-hidden="true">${ICONES[tipo]}</span>
+            <div class="com-novidade-corpo">
+                <div class="com-novidade-topo">
+                    <span class="com-tipo com-tipo--${tipo}">${problema ? 'Problema' : 'Sugestão'}</span>
+                    ${situacao}
+                    ${nova ? '<span class="com-nova">Nova</span>' : ''}
+                    <time datetime="${escapeHtml(aviso.em || '')}" title="${escapeHtml(dataHora(aviso.em))}">${escapeHtml(haQuantoTempo(aviso.em))}</time>
+                </div>
+                <p class="com-novidade-titulo"><strong>${escapeHtml(aviso.nome || 'Alguém')}</strong> ${problema ? 'relatou um problema' : 'deu uma sugestão'} na página ${nomeDaPagina}</p>
+                ${aviso.texto ? `<p class="com-texto">${escapeHtml(aviso.texto)}</p>` : ''}
+                ${meta ? `<p class="com-relato-meta">${meta}</p>` : ''}
+            </div>
+            <div class="com-novidade-acoes">${resolvido ? abrir + botao : botao + abrir}</div>
+        </li>`;
+}
+
 function cartaoDoAviso(aviso) {
+    if (aviso.tipo === 'relato') return cartaoDoRelato(aviso);
     const avaliacao = aviso.tipo === 'avaliacao';
     const nova = avisoNovo(aviso, estado.vistosEm);
     const unidade = escapeHtml(aviso.unidadeNome || 'a instituição');
@@ -103,6 +174,7 @@ const semResposta = (aviso) => aviso.tipo === 'duvida' && !aviso.apagada && !Num
 function avisosVisiveis() {
     if (estado.mostrar === 'avaliacoes') return estado.avisos.filter((a) => a.tipo === 'avaliacao');
     if (estado.mostrar === 'sem-resposta') return estado.avisos.filter(semResposta);
+    if (estado.mostrar === 'relatos') return estado.relatos.itens;
     return estado.avisos;
 }
 
@@ -115,28 +187,38 @@ function desenharContadores() {
     el('com-marcar-vistos').disabled = novas === 0;
     const pendentes = estado.avisos.filter(semResposta).length;
     el('com-sem-resposta').textContent = pendentes ? `(${pendentes})` : '';
+    const abertos = estado.relatos.itens.filter(relatoAberto).length;
+    el('com-relatos-abertos').textContent = abertos ? `(${abertos})` : '';
 }
 
 function desenharNovidades() {
     const lista = el('com-novidades');
     desenharContadores();
-    el('com-novidades-mais').hidden = !estado.haMaisAvisos || estado.erroAvisos;
-    el('com-novidades-mais').disabled = estado.carregandoAvisos;
+    const relatos = estado.mostrar === 'relatos';
+    // o filtro dos relatos tem a própria lista; os outros filtram as novidades
+    const fonte = relatos ? estado.relatos : {
+        itens: estado.avisos, carregando: estado.carregandoAvisos, erro: estado.erroAvisos, haMais: estado.haMaisAvisos
+    };
+    el('com-novidades-mais').hidden = !fonte.haMais || fonte.erro;
+    el('com-novidades-mais').disabled = fonte.carregando;
 
-    if (estado.carregandoAvisos && !estado.avisos.length) {
-        lista.innerHTML = '<p class="com-vazio">Carregando novidades...</p>';
+    if (fonte.carregando && !fonte.itens.length) {
+        lista.innerHTML = `<p class="com-vazio">${relatos ? 'Carregando problemas e sugestões...' : 'Carregando novidades...'}</p>`;
         return;
     }
-    if (estado.erroAvisos && !estado.avisos.length) {
-        lista.innerHTML = '<p class="com-vazio">Não foi possível carregar as novidades agora.</p>';
+    if (fonte.erro && !fonte.itens.length) {
+        lista.innerHTML = `<p class="com-vazio">Não foi possível carregar ${relatos ? 'os problemas e sugestões' : 'as novidades'} agora.</p>`;
         return;
     }
     const avisos = avisosVisiveis();
     if (!avisos.length) {
         const vazio = {
-            tudo: 'Nenhuma avaliação ou dúvida ainda. Elas aparecem aqui assim que alguém escrever na página de uma instituição.',
+            tudo: 'Nada por aqui ainda. Avaliações e dúvidas aparecem assim que alguém escrever na página de uma '
+                + 'instituição, e problemas e sugestões quando alguém usar o botão “Relatar” de qualquer página.',
             avaliacoes: 'Nenhuma avaliação entre as novidades carregadas.',
-            'sem-resposta': 'Nenhuma dúvida esperando resposta. 🎉'
+            'sem-resposta': 'Nenhuma dúvida esperando resposta. 🎉',
+            relatos: 'Nenhum problema ou sugestão ainda. Eles aparecem aqui quando alguém usa o botão “Relatar problema '
+                + 'ou sugestão”, que fica no menu e no fim de cada página do site.'
         };
         lista.innerHTML = `<p class="com-vazio">${vazio[estado.mostrar]}</p>`;
         return;
@@ -175,6 +257,67 @@ async function carregarAvisos({ doZero = false } = {}) {
         estado.carregandoAvisos = false;
         desenharNovidades();
     }
+}
+
+async function carregarRelatos({ doZero = false } = {}) {
+    const relatos = estado.relatos;
+    if (relatos.carregando) return;
+    if (doZero) {
+        relatos.itens = [];
+        relatos.cursor = null;
+    }
+    relatos.carregando = true;
+    relatos.erro = false;
+    desenharNovidades();
+    try {
+        const pagina = await listarRelatos({ depois: relatos.cursor });
+        relatos.itens.push(...pagina.registros);
+        relatos.cursor = pagina.cursor;
+        relatos.haMais = Boolean(pagina.haMais);
+    } catch (erro) {
+        console.error('Erro ao carregar os problemas e sugestões:', erro);
+        relatos.erro = true;
+    } finally {
+        relatos.carregando = false;
+        desenharNovidades();
+    }
+}
+
+// "Marcar como resolvido" ou "Reabrir": o mesmo relato pode estar nas duas
+// listas (Tudo e Problemas e sugestões)
+async function resolver(id, resolvido) {
+    if (estado.salvando.has(id)) return;
+    estado.salvando.add(id);
+    desenharNovidades();
+    try {
+        const gravado = await resolverRelato(id, resolvido);
+        const campos = resolvido
+            ? { resolvido: true, resolvidoPor: gravado.resolvidoPor || '', resolvidoEm: gravado.resolvidoEm || new Date().toISOString() }
+            : { resolvido: false, resolvidoPor: '', resolvidoEm: '' };
+        for (const aviso of [...estado.avisos, ...estado.relatos.itens]) {
+            if (aviso.id === id) Object.assign(aviso, campos);
+        }
+    } catch (erro) {
+        console.error('Erro ao marcar o relato:', erro);
+        alert(erro?.message || 'Não deu para salvar agora. Tente de novo.');
+    } finally {
+        estado.salvando.delete(id);
+        desenharNovidades();
+        // o botão foi desenhado de novo: o foco vai para o novo do mesmo relato
+        el('com-novidades').querySelector(`[data-resolver="${CSS.escape(id)}"]`)?.focus();
+    }
+}
+
+function escolherFiltro(mostrar) {
+    estado.mostrar = mostrar;
+    document.querySelectorAll('.com-chip').forEach((chip) => {
+        const ativo = chip.dataset.mostrar === mostrar;
+        chip.classList.toggle('com-chip--ativo', ativo);
+        chip.setAttribute('aria-pressed', String(ativo));
+    });
+    // o push e o sino dos relatos abrem admin-comunidade.html#relatos
+    history.replaceState(null, '', mostrar === 'relatos' ? '#relatos' : location.pathname + location.search);
+    desenharNovidades();
 }
 
 async function marcarTudoComoVisto() {
@@ -350,9 +493,14 @@ function abrirAba(aba, { focar = false } = {}) {
         el(`painel-${nome}`).hidden = !ativa;
         if (ativa && focar) botao.focus();
     }
-    history.replaceState(null, '', aba === 'historico' ? '#historico' : location.pathname + location.search);
-    if (aba === 'historico') carregarHistorico();
-    else carregarAvisos({ doZero: true });
+    const endereco = estado.mostrar === 'relatos' ? '#relatos' : location.pathname + location.search;
+    history.replaceState(null, '', aba === 'historico' ? '#historico' : endereco);
+    if (aba === 'historico') {
+        carregarHistorico();
+        return;
+    }
+    carregarAvisos({ doZero: true });
+    carregarRelatos({ doZero: true });
 }
 
 // ========================================================
@@ -377,6 +525,7 @@ function aoMudarLogin({ usuario, ehAdmin, vistosEm }) {
     if (estado.iniciado) return;
     estado.iniciado = true;
     estado.vistosEm = vistosEm || '';
+    if (location.hash === '#relatos') escolherFiltro('relatos');
     abrirAba(location.hash === '#historico' ? 'historico' : 'novidades');
 }
 
@@ -397,19 +546,16 @@ function ligarEventos() {
     });
 
     document.querySelectorAll('.com-chip').forEach((chip) => {
-        chip.addEventListener('click', () => {
-            estado.mostrar = chip.dataset.mostrar;
-            document.querySelectorAll('.com-chip').forEach((outro) => {
-                const ativo = outro === chip;
-                outro.classList.toggle('com-chip--ativo', ativo);
-                outro.setAttribute('aria-pressed', String(ativo));
-            });
-            desenharNovidades();
-        });
+        chip.addEventListener('click', () => escolherFiltro(chip.dataset.mostrar));
+    });
+
+    el('com-novidades').addEventListener('click', (evento) => {
+        const botao = evento.target.closest('[data-resolver]');
+        if (botao) resolver(botao.dataset.resolver, botao.dataset.valor === 'sim');
     });
 
     el('com-marcar-vistos').addEventListener('click', marcarTudoComoVisto);
-    el('com-novidades-mais').addEventListener('click', () => carregarAvisos());
+    el('com-novidades-mais').addEventListener('click', () => (estado.mostrar === 'relatos' ? carregarRelatos() : carregarAvisos()));
 }
 
 ligarEventos();

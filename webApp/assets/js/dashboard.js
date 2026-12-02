@@ -9,9 +9,14 @@ import {
 } from './notificacoes.js';
 import { iniciarAtencaoChat } from './chat-atencao.js';
 import { ativarVLibras } from './vlibras.js';
+import { iniciarRelatos } from './relatar-problema.js';
 
 // o botão de Libras (VLibras) em todas as páginas com o menu lateral
 ativarVLibras();
+
+// "Relatar problema ou sugestão": no menu (seção Ajuda) e numa faixa no fim
+// de cada página
+iniciarRelatos();
 
 document.addEventListener('DOMContentLoaded', () => {
 

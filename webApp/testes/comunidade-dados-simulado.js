@@ -3,11 +3,13 @@
 // painel-comunidade.js troca o import do painel (e do contador do menu) por
 // este arquivo.
 //
-//   teste.avisos      avisos_admin: avaliações e dúvidas novas
+//   teste.avisos      avisos_admin: avaliações, dúvidas, problemas e
+//                     sugestões (tipo 'relato')
 //   teste.historico   comunidade_historico
 //   teste.vistosEm    avisosAdminVistosEm da conta (ISO ou '')
 //   teste.gravacoes   o que o painel mandou gravar, na ordem
-//   teste.falhar      'listar' ou 'gravar': as chamadas desse tipo dão erro
+//   teste.falhar      'listar', 'relatos' ou 'gravar': as chamadas desse tipo
+//                     dão erro ('relatos' só a lista do filtro dos relatos)
 //   teste.demora      milissegundos de cada chamada (padrão 200)
 //   teste.logado / teste.admin / teste.email
 const estado = () => window.teste;
@@ -45,6 +47,29 @@ export async function listarHistoricoPagina({ quantos = 100, depois = null } = {
     await chamada('listar');
     estado().paginasLidas = (estado().paginasLidas || 0) + 1;
     return pagina(estado().historico, quantos, depois);
+}
+
+export async function listarRelatos({ quantos = 30, depois = null } = {}) {
+    await chamada('listar');
+    if (estado().falhar === 'relatos') throw new Error('Falha simulada ao ler os relatos.');
+    return pagina(estado().avisos.filter((a) => a.tipo === 'relato'), quantos, depois);
+}
+
+// como a função resolver_relato: grava no aviso e devolve o que ficou
+export async function resolverRelato(id, resolvido) {
+    await chamada('gravar');
+    const aviso = estado().avisos.find((a) => a.id === id && a.tipo === 'relato');
+    if (!aviso) throw new Error('Esse relato não existe mais.');
+    const email = estado().email || 'admin@teste';
+    const agora = new Date().toISOString();
+    if (resolvido) Object.assign(aviso, { resolvido: true, resolvidoPor: email, resolvidoEm: agora });
+    else {
+        aviso.resolvido = false;
+        delete aviso.resolvidoPor;
+        delete aviso.resolvidoEm;
+    }
+    estado().gravacoes.push(['resolver', id, resolvido]);
+    return resolvido ? { resolvido: true, resolvidoPor: email, resolvidoEm: agora } : { resolvido: false };
 }
 
 export async function marcarAvisosVistos() {

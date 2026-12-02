@@ -308,8 +308,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // Avaliação ou dúvida nova, para a aba Novidades do mesmo painel e para o
-    // sino do site de quem é admin. Também gravado só pelas funções.
+    // Avaliação ou dúvida nova e os problemas e sugestões do botão "Relatar"
+    // de todas as páginas, para a aba Novidades do mesmo painel e para o
+    // sino do site de quem é admin. Também gravado só pelas funções (o
+    // relato chega pela função enviar_relato, e o "resolvido" pela
+    // resolver_relato). O limite de relatos por dia (relatos_limite) não
+    // tem regra: pelo site ninguém lê nem grava.
     match /avisos_admin/{avisoId} {
       allow read: if ehAdmin();
       allow write: if false;
