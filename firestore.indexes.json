@@ -7,6 +7,14 @@
         { "fieldPath": "verificacao.unidadeLida", "order": "ASCENDING" },
         { "fieldPath": "verificacao.nomeConfere", "order": "ASCENDING" }
       ]
+    },
+    {
+      "collectionGroup": "noticias_historico",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "acao", "order": "ASCENDING" },
+        { "fieldPath": "em", "order": "DESCENDING" }
+      ]
     }
   ],
   "fieldOverrides": []

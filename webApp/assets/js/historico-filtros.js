@@ -18,6 +18,7 @@
 //       campos: [{ chave, rotulo, todos, opcoes: (registros) => [[valor, texto]], testar: (registro, valor) => bool }]
 //   });
 //   historico.recarregar();   // ao abrir a aba
+//   historico.escolherFiltros({ acao: 'limpou' });   // abre já filtrado (antes do recarregar)
 // Cada registro precisa de "em" (data em ISO, ou Date).
 
 const POR_PAGINA_MINIMO = 30;  // menos que isso com filtro: busca mais páginas
@@ -249,6 +250,16 @@ export function historicoComFiltros({ barra, botaoMais, buscarPagina, desenhar, 
     desenharOpcoes();
 
     return {
+        // deixa estes filtros escolhidos, como se a pessoa tivesse mexido na
+        // barra ({ acao: 'limpou' }); os outros voltam para "todos"
+        escolherFiltros(valores) {
+            Object.keys(estado.valores).forEach((chave) => { estado.valores[chave] = valores[chave] ?? ''; });
+            desenharOpcoes();
+            barra.querySelectorAll('[data-filtro]').forEach((elemento) => {
+                elemento.value = estado.valores[elemento.dataset.filtro] ?? '';
+            });
+            atualizar();
+        },
         // lê de novo a primeira página (ao abrir a aba), mantendo os filtros
         async recarregar() {
             estado.pedido += 1;

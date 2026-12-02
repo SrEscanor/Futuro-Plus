@@ -16,10 +16,10 @@
 // no alto da aba mostram a ordem e as vagas livres das duas listas. A aba
 // Histórico mostra quem fez o quê, com o e-mail.
 import {
-    LIMITE_RESUMO, LIMITE_TITULO, aprovarNoticias, buscarNoticiasAgora, contarFila, devolverParaPendentes,
-    lerDestaques, lerFixadas, lerUltimaColeta, limparRecusadasAntigas, listarFila, listarHistoricoNoticiasPagina,
-    listarNoticiasPropriasPendentes, mudarDestaques, mudarFixadas, observarAdmin, recusarNoticias, sairDaConta,
-    salvarEdicao, tirarDoSite
+    LIMITE_RESUMO, LIMITE_TITULO, apagarRecusadas, aprovarNoticias, buscarNoticiasAgora, contarFila,
+    devolverParaPendentes, lerDestaques, lerFixadas, lerUltimaColeta, listarFila, listarHistoricoNoticiasPagina,
+    listarLimpezas, listarNoticiasPropriasPendentes, mudarDestaques, mudarFixadas, observarAdmin, recusarNoticias,
+    sairDaConta, salvarEdicao, tirarDoSite
 } from './noticias-dados.js';
 import {
     capaDesenhada, dataCurta, dominioDoLink, escapeHtml, imagemSegura, linkSeguro, rotulosDaNoticia, tempoRelativo
@@ -50,7 +50,7 @@ const ABAS = {
     },
     recusada: {
         vazio: 'Nenhuma notícia recusada.',
-        dica: 'As recusadas ficam guardadas aqui para não voltarem nas próximas buscas.',
+        dica: 'Uma recusada fica aqui até alguém apagar ou até fazer 30 dias. Mesmo apagada, ela não volta nas próximas buscas.',
         botoes: [['devolver', 'Voltar para pendentes', 'btn-secundario']]
     }
 };
@@ -97,7 +97,7 @@ const ACOES_HISTORICO = {
     voltou: ['voltou para as pendentes', 'neutra'],
     editou: ['editou', 'neutra'],
     buscou: ['buscou notícias agora', 'neutra'],
-    limpou: ['apagou recusadas antigas', 'negativa'],
+    limpou: ['apagou as recusadas', 'negativa'],
     tirou_antigas: ['tirou do site as notícias antigas', 'negativa'],
     destacou: ['pôs no carrossel da Início', 'positiva'],
     tirou_destaque: ['tirou do carrossel da Início', 'negativa'],
@@ -111,6 +111,13 @@ const ACOES_HISTORICO = {
 const ICONE_SAIR = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
     stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
     <path d="M18 13.5V18a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4.5M14 4h6v6M20 4l-9 9"/></svg>`;
+
+// "Quem limpou" (aba Recusadas): lixeira para quem clicou no botão, relógio
+// para a limpeza automática dos 30 dias
+const ICONE_LIXEIRA = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+    stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M10 11v6M14 11v6M6 7l1 12a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-12M9 7V4h6v3"/></svg>`;
+const ICONE_RELOGIO = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"
+    stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>`;
 
 // Carrossel da Início: a estrela do botão Destacar (vazia ou cheia) e os
 // ícones de mover e tirar das vagas. No celular as vagas ficam uma embaixo
@@ -225,6 +232,9 @@ const estado = {
     focoAntesDoModal: null,
     relogioDoStatus: 0,
     relogioDaPrevia: 0,
+    limpando: false,            // o botão "Apagar todas as recusadas" está esperando o servidor
+    // "Quem limpou", na aba Recusadas
+    limpezas: { situacao: 'carregando', itens: [], pedido: 0 },
     // as listas da aba No site: o carrossel da Início e as fixadas da página Notícias
     listas: {
         destaques: novaListaEscolhida(),
@@ -276,6 +286,10 @@ function iniciar() {
     el('logout-btn').addEventListener('click', sair);
     el('btn-buscar').addEventListener('click', buscarAgora);
     el('btn-limpar-recusadas').addEventListener('click', limparRecusadas);
+    el('btn-ver-limpezas').addEventListener('click', () => {
+        abrirAba('historico', { filtros: { acao: 'limpou' } });
+        el('aba-historico').focus();
+    });
     el('btn-fechar-status').addEventListener('click', esconderStatus);
 
     // abas: clique ou setas do teclado
@@ -417,6 +431,7 @@ function desenharNumeros() {
         const alvo = el(`numero-${aba}`);
         if (alvo) alvo.textContent = numero ?? '–';
     });
+    desenharBotaoLimpar();
 }
 
 // mudancas: { pendente: -1, aprovada: 1 }, vezes a quantidade de notícias
@@ -511,40 +526,119 @@ async function buscarAgora() {
     }
 }
 
-// Apaga na hora as recusadas com mais de 30 dias (a mesma limpeza que já
-// roda sozinha a cada coleta agendada).
+// ========================================================
+// Limpeza das recusadas (aba Recusadas)
+// ========================================================
+
+// Apaga na hora todas as recusadas, de qualquer data. Quem apaga é o
+// servidor, que deixa um rastro de cada uma para a mesma notícia não voltar
+// na próxima busca e registra no histórico quem clicou.
 async function limparRecusadas() {
+    const quantas = estado.numeros.recusada;
+    if (quantas === 0) return;
+    const pergunta = (quantas === 1 ? 'Apagar a notícia recusada agora?'
+        : quantas ? `Apagar as ${quantas} notícias recusadas agora?` : 'Apagar todas as notícias recusadas agora?')
+        + '\n\nElas somem do painel e não dá para desfazer. A mesma notícia não volta nas próximas buscas.';
+    if (!window.confirm(pergunta)) return;
+
     const botao = el('btn-limpar-recusadas');
-    const textoOriginal = botao.textContent;
-    botao.disabled = true;
-    botao.textContent = 'Limpando…';
-    mostrarStatus('Apagando recusadas com mais de 30 dias…');
+    estado.limpando = true;
+    botao.textContent = 'Apagando…';
+    botao.setAttribute('aria-busy', 'true');
+    desenharBotaoLimpar();
+    mostrarStatus('Apagando as recusadas…');
 
     try {
-        const { apagadas } = await limparRecusadasAntigas();
+        const { apagadas } = await apagarRecusadas();
         mostrarStatus(apagadas
-            ? `${apagadas} notícia(s) recusada(s) há mais de 30 dias foram apagadas.`
-            : 'Nenhuma recusada com mais de 30 dias ainda.', 'ok');
-        await atualizarNumeros();
-        if (estado.aba === 'recusada') await carregarLista();
+            ? `${apagadas === 1 ? '1 notícia recusada apagada' : `${apagadas} notícias recusadas apagadas`}. Elas não voltam nas próximas buscas.`
+            : 'Não havia nenhuma recusada para apagar.', 'ok');
+        await Promise.all([
+            atualizarNumeros(),
+            estado.aba === 'recusada' ? carregarLista() : null,
+            carregarLimpezas()
+        ]);
     } catch (erro) {
-        console.error('Erro ao limpar notícias recusadas:', erro);
-        mostrarStatus(erro?.message || 'Não deu para limpar agora. Tente de novo.', 'erro');
+        console.error('Erro ao apagar as notícias recusadas:', erro);
+        mostrarStatus(erro?.message || 'Não deu para apagar agora. Tente de novo.', 'erro');
     } finally {
-        botao.disabled = false;
-        botao.textContent = textoOriginal;
+        estado.limpando = false;
+        botao.textContent = 'Apagar todas as recusadas';
+        botao.removeAttribute('aria-busy');
+        desenharBotaoLimpar();
     }
+}
+
+// sem recusada nenhuma não tem o que apagar
+function desenharBotaoLimpar() {
+    el('btn-limpar-recusadas').disabled = estado.limpando || estado.numeros.recusada === 0;
+}
+
+// "Quem limpou": as últimas limpezas do histórico (botão e automáticas)
+async function carregarLimpezas() {
+    const pedido = ++estado.limpezas.pedido;
+    estado.limpezas.situacao = 'carregando';
+    desenharLimpezas();
+    try {
+        const itens = await listarLimpezas(5);
+        if (pedido !== estado.limpezas.pedido) return;
+        estado.limpezas = { ...estado.limpezas, situacao: 'pronta', itens };
+    } catch (erro) {
+        if (pedido !== estado.limpezas.pedido) return;
+        console.error('Erro ao ler as limpezas das recusadas:', erro);
+        estado.limpezas.situacao = 'erro';
+    }
+    desenharLimpezas();
+}
+
+// o detalhe vem do servidor: "12 recusadas", "3 recusadas com mais de 30
+// dias" (automática) ou "nenhuma recusada para apagar"
+function textoDaLimpeza(registro) {
+    const detalhe = String(registro.detalhe || '').trim();
+    if (!detalhe) return 'apagou as recusadas';
+    return detalhe.startsWith('nenhuma') ? `clicou para limpar: ${detalhe}` : `apagou ${detalhe}`;
+}
+
+function desenharLimpezas() {
+    const lista = el('limpezas-lista');
+    const { situacao, itens } = estado.limpezas;
+    lista.setAttribute('aria-busy', String(situacao === 'carregando' && !itens.length));
+    if (situacao === 'carregando' && !itens.length) {
+        lista.innerHTML = '<li class="limpezas-vazio">Lendo as limpezas…</li>';
+        return;
+    }
+    if (situacao === 'erro' && !itens.length) {
+        lista.innerHTML = '<li class="limpezas-vazio">Não deu para ler as limpezas agora.</li>';
+        return;
+    }
+    if (!itens.length) {
+        lista.innerHTML = '<li class="limpezas-vazio">Ninguém limpou as recusadas ainda.</li>';
+        return;
+    }
+    lista.innerHTML = itens.map((registro) => {
+        const automatica = registro.email === 'automático';
+        const quem = automatica ? 'Limpeza automática' : registro.email || 'Alguém da equipe';
+        return `
+            <li class="limpeza${automatica ? ' limpeza--automatica' : ''}">
+                <span class="limpeza-icone" aria-hidden="true">${automatica ? ICONE_RELOGIO : ICONE_LIXEIRA}</span>
+                <span class="limpeza-texto"><strong>${escapeHtml(quem)}</strong> ${escapeHtml(textoDaLimpeza(registro))}</span>
+                <time class="limpeza-quando" datetime="${escapeHtml(registro.em || '')}" title="${escapeHtml(haQuantoTempo(registro.em))}">${escapeHtml(dataHora(registro.em))}</time>
+            </li>`;
+    }).join('');
 }
 
 // ========================================================
 // Abas e lista
 // ========================================================
 
-function abrirAba(aba) {
+// filtros: só para o Histórico, já aberto filtrado (o "Ver tudo no
+// Histórico" do quadro "Quem limpou" abre com { acao: 'limpou' })
+function abrirAba(aba, { filtros = null } = {}) {
     if (!(aba in ABAS) && aba !== 'historico') return;
     estado.aba = aba;
     estado.selecionadas.clear();
     el('noticias-recusadas-acoes').hidden = aba !== 'recusada';
+    if (aba === 'recusada' && !estado.limpando) carregarLimpezas();
 
     document.querySelectorAll('.noticias-aba').forEach((botao) => {
         const ativa = botao.dataset.aba === aba;
@@ -569,7 +663,7 @@ function abrirAba(aba) {
     if (historico) {
         estado.pedido += 1; // uma lista que ainda estava chegando não desenha mais
         desenharSelecao();
-        carregarHistorico();
+        carregarHistorico(filtros);
         return;
     }
     el('painel-noticias').setAttribute('aria-labelledby', `aba-${aba}`);
@@ -609,7 +703,7 @@ function desenharHistorico(registros, { filtrando, carregando, erro }) {
 // A barra de filtros (Quando, Quem, O que fez e busca pelo título) é montada
 // na primeira vez que a aba abre; nas outras, só lê de novo.
 let historico = null;
-function carregarHistorico() {
+function carregarHistorico(filtros = null) {
     historico ||= historicoComFiltros({
         barra: el('historico-filtros'),
         botaoMais: el('historico-mais'),
@@ -621,6 +715,7 @@ function carregarHistorico() {
             campoAcao(ACOES_HISTORICO)
         ]
     });
+    if (filtros) historico.escolherFiltros(filtros);
     historico.recarregar();
 }
 

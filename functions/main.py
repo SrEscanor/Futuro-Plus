@@ -924,9 +924,12 @@ def coletar_noticias(req: https_fn.Request) -> https_fn.Response:
     timeout_sec=60,
 )
 def limpar_noticias_recusadas(req: https_fn.Request) -> https_fn.Response:
-    """Apaga agora as notícias recusadas há mais de 30 dias, sem esperar a
-    próxima coleta agendada (que já faz isso sozinha). Chamada pelo botão
-    "Limpar recusadas antigas" da aba Recusadas do painel Admin · Notícias."""
+    """Apaga agora todas as notícias recusadas, de qualquer data, sem esperar
+    os 30 dias da limpeza automática. Chamada pelo botão "Apagar todas as
+    recusadas" da aba Recusadas do painel Admin · Notícias. De cada uma fica
+    só um rastro, para a mesma notícia não voltar na próxima busca
+    (noticias_firestore.apagar_todas_recusadas), e o histórico do painel
+    guarda quem clicou e quantas foram."""
     if req.method == "OPTIONS":
         return https_fn.Response(status=204)
 
@@ -939,10 +942,9 @@ def limpar_noticias_recusadas(req: https_fn.Request) -> https_fn.Response:
 
         import noticias_firestore
 
-        apagadas = noticias_firestore.apagar_recusadas_antigas(db)
+        apagadas = noticias_firestore.apagar_todas_recusadas(db)
         _registrar_historico_noticias(db, "limpou", _texto_quantas(
-            apagadas, "recusada com mais de 30 dias", "recusadas com mais de 30 dias",
-            "nenhuma recusada com mais de 30 dias"), uid)
+            apagadas, "recusada", "recusadas", "nenhuma recusada para apagar"), uid)
         return https_fn.Response(json.dumps({"apagadas": apagadas}), status=200, headers=cabecalho_json)
 
     except Exception as e:
@@ -962,8 +964,9 @@ def coletar_noticias_agendada(event: scheduler_fn.ScheduledEvent) -> None:
     """A mesma busca do botão, rodando sozinha. Nada vai para o site sem
     aprovação: as notícias novas só entram na fila do painel. Aproveita essa
     mesma agenda (a cada 6h) pra também apagar notícias recusadas há mais de
-    30 dias e tirar do site as notícias de outros sites com mais de 90 dias,
-    sem precisar de um agendamento novo só para isso."""
+    30 dias (e os rastros das que o painel já apagou) e tirar do site as
+    notícias de outros sites com mais de 90 dias, sem precisar de um
+    agendamento novo só para isso."""
     import noticias_firestore
 
     db = firestore.client()
@@ -980,6 +983,15 @@ def coletar_noticias_agendada(event: scheduler_fn.ScheduledEvent) -> None:
                 apagadas, "recusada com mais de 30 dias", "recusadas com mais de 30 dias", ""))
     except Exception as erro:
         print(f"Erro ao apagar notícias recusadas antigas: {erro}")
+
+    # o que sobrou das recusadas apagadas pelo botão do painel; não aparece
+    # em lugar nenhum, então não vai para o histórico
+    try:
+        rastros = noticias_firestore.apagar_rastros_antigos(db)
+        if rastros:
+            print(f"{rastros} rastro(s) de recusadas apagadas pelo painel saíram da fila.")
+    except Exception as erro:
+        print(f"Erro ao apagar os rastros das recusadas: {erro}")
 
     # as do Futuro+ e as que estão no carrossel da Início ficam
     try:

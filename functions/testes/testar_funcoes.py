@@ -103,6 +103,15 @@ class Colecao:
     def where(self, campo, operador, valor):
         return Consulta(self, [(campo, operador, valor)])
 
+    def add(self, dados):
+        """Documento com id automático, como o add() do Firestore."""
+        numero = sum(1 for c in self.banco if c.startswith(self.caminho + "/")) + 1
+        while f"{self.caminho}/auto{numero}" in self.banco:
+            numero += 1
+        referencia = self.document(f"auto{numero}")
+        referencia.set(dados)
+        return None, referencia
+
 
 class Consulta:
     """O bastante de uma consulta do Firestore para os testes: filtros com
@@ -584,6 +593,38 @@ def testar_noticias():
         main.coletar_noticias_agendada.__wrapped__(None)
         conferir("a busca agendada grava o resumo dela", docs["noticias_coleta/ultima"]["origem"] == "agendada")
         conferir("a aprovada continua aprovada depois da busca agendada", docs[f"noticias_fila/{ids[1]}"]["status"] == "aprovada")
+
+        print("limpar_noticias_recusadas (botão Apagar todas as recusadas)")
+        # mais uma recusada, de ontem: o botão apaga de qualquer data
+        docs["noticias_fila/recusada-ontem"] = {
+            "titulo": "Etec de Santos faz feira", "resumo": "Feira de ciências.", "imagem": "https://x.com/a.jpg",
+            "status": "recusada", "chaveTitulo": "etec de santos faz feira",
+            "coletadaEm": noticias.em_iso(agora - timedelta(days=2)),
+            "recusadaEm": noticias.em_iso(agora - timedelta(days=1)), "recusadaPor": "ana@teste",
+        }
+        conferir("quem não é admin recebe 403", chamar(main.limpar_noticias_recusadas, {}, token="aluno1")[0] == 403)
+        conferir("...e nada foi apagado", docs["noticias_fila/recusada-ontem"]["status"] == "recusada")
+        status, resposta = chamar(main.limpar_noticias_recusadas, {})
+        conferir("apaga as 2 recusadas, mesmo as de menos de 30 dias", status == 200 and resposta == {"apagadas": 2}, resposta)
+        rastro = docs["noticias_fila/recusada-ontem"]
+        conferir("de cada recusada fica só o rastro, sem título, resumo nem imagem",
+                 set(rastro) == {"status", "chaveTitulo", "coletadaEm", "apagadaEm"} and rastro["status"] == "apagada", rastro)
+        conferir("nenhuma recusada sobra na fila",
+                 not [c for c, d in docs.items() if c.startswith("noticias_fila/") and d.get("status") == "recusada"])
+        limpezas = [d for c, d in docs.items() if c.startswith("noticias_historico/") and d.get("acao") == "limpou"]
+        conferir("o histórico guarda a limpeza e quantas foram", [d["detalhe"] for d in limpezas] == ["2 recusadas"], limpezas)
+
+        status, de_novo = chamar(main.coletar_noticias, {})
+        conferir("a recusada apagada não volta na busca seguinte",
+                 status == 200 and de_novo["novas"] == 0 and docs[f"noticias_fila/{ids[0]}"]["status"] == "apagada", de_novo)
+        status, vazia = chamar(main.limpar_noticias_recusadas, {})
+        conferir("sem recusada nenhuma, apaga 0", status == 200 and vazia == {"apagadas": 0}, vazia)
+
+        # rastro com mais de 30 dias: a busca agendada apaga de vez; o de ontem fica
+        docs[f"noticias_fila/{ids[0]}"]["apagadaEm"] = noticias.em_iso(datetime.now(timezone.utc) - timedelta(days=31))
+        main.coletar_noticias_agendada.__wrapped__(None)
+        conferir("o rastro com mais de 30 dias sai da fila", f"noticias_fila/{ids[0]}" not in docs)
+        conferir("o rastro mais novo continua", docs.get("noticias_fila/recusada-ontem", {}).get("status") == "apagada")
     finally:
         for s in simulacoes:
             s.stop()

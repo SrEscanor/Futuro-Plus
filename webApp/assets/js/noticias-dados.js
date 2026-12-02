@@ -26,7 +26,9 @@
 // Aprovar copia da fila para "noticias"; recusar ou devolver para pendentes
 // apaga de "noticias". As duas gravações e o registro do histórico vão no
 // mesmo lote, para um nunca ficar sem o outro. A recusada continua guardada na fila de propósito: é
-// isso que impede a mesma notícia de voltar na próxima coleta.
+// isso que impede a mesma notícia de voltar na próxima coleta. Apagada pelo
+// botão da aba Recusadas, fica dela só um rastro invisível com o mesmo efeito
+// (functions/noticias_firestore.py).
 import { auth, db } from './firebase-config.js';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import {
@@ -50,8 +52,8 @@ const COLETAR_NOTICIAS_URL = (location.hostname === 'localhost' || location.host
     ? 'http://127.0.0.1:5001/futuroplus-bce54/southamerica-east1/coletar_noticias'
     : 'https://southamerica-east1-futuroplus-bce54.cloudfunctions.net/coletar_noticias';
 
-// Apaga na hora as recusadas com mais de 30 dias, sem esperar a próxima
-// coleta agendada (que já faz isso sozinha a cada 6h).
+// Apaga na hora todas as recusadas (botão da aba Recusadas), sem esperar os
+// 30 dias da limpeza que a coleta agendada faz sozinha.
 const LIMPAR_RECUSADAS_URL = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
     ? 'http://127.0.0.1:5001/futuroplus-bce54/southamerica-east1/limpar_noticias_recusadas'
     : 'https://southamerica-east1-futuroplus-bce54.cloudfunctions.net/limpar_noticias_recusadas';
@@ -170,6 +172,20 @@ export async function contarFila() {
 // da página anterior.
 export function listarHistoricoNoticiasPagina({ quantos = 100, depois = null } = {}) {
     return paginaDoHistorico(HISTORICO, { quantos, depois });
+}
+
+// As últimas limpezas das recusadas, para o quadro "Quem limpou" da aba
+// Recusadas: as do botão (com o e-mail de quem clicou) e as automáticas
+// ("automático"), da mais nova para a mais antiga, "em" em ISO. Quem grava
+// é o servidor (functions/main.py); a consulta usa o índice acao + em de
+// firestore.indexes.json.
+export async function listarLimpezas(quantas = 5) {
+    const snap = await getDocs(query(collection(db, HISTORICO), where('acao', '==', 'limpou'),
+        orderBy('em', 'desc'), limit(quantas)));
+    return snap.docs.map((d) => {
+        const registro = d.data();
+        return { id: d.id, ...registro, em: registro.em?.toDate ? registro.em.toDate().toISOString() : registro.em ?? null };
+    });
 }
 
 // ========================================================
@@ -390,9 +406,11 @@ export async function lerUltimaColeta() {
     return registro.exists() ? registro.data() : null;
 }
 
-// Apaga na hora as recusadas com mais de 30 dias (a mesma limpeza que já
-// roda sozinha a cada coleta agendada). Devolve { apagadas }.
-export async function limparRecusadasAntigas() {
+// Apaga na hora todas as recusadas, de qualquer data. Quem apaga é o
+// servidor: de cada uma fica só um rastro invisível, para a mesma notícia
+// não voltar na próxima busca, e o histórico guarda quem clicou. Devolve
+// { apagadas }.
+export async function apagarRecusadas() {
     const usuario = auth.currentUser;
     if (!usuario) throw new Error('Entre com a conta de administrador para limpar as recusadas.');
 

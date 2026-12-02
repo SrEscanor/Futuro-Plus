@@ -1,8 +1,9 @@
 """Grava na fila de aprovação (coleção noticias_fila) o que noticias.coletar()
 trouxe.
 
-Só entra o que é novo. Uma notícia já vista — pendente, aprovada ou recusada
-— nunca é regravada: é isso que impede uma recusada de voltar na coleta
+Só entra o que é novo. Uma notícia já vista — pendente, aprovada, recusada
+ou recusada e já apagada pelo painel (o rastro, ver STATUS_DO_RASTRO) —
+nunca é regravada: é isso que impede uma recusada de voltar na coleta
 seguinte e uma aprovada de perder o que o administrador revisou.
 
 Usado pelas duas funções de main.py: coletar_noticias (botão do painel
@@ -32,6 +33,15 @@ DIAS_DE_TITULO_REPETIDO = 30
 # dias já caiu fora da janela de DIAS_DE_TITULO_REPETIDO de qualquer forma,
 # então apagar aqui não reabre brecha pra repetição.
 DIAS_PARA_APAGAR_RECUSADA = 30
+
+# O botão "Apagar todas as recusadas" do painel apaga na hora, mas de cada
+# recusada fica um rastro: o documento continua na fila só com o que a coleta
+# usa para reconhecer uma notícia já vista (o próprio id, chaveTitulo e
+# coletadaEm; ver repetida() em gravar_coleta). Sem isso, a mesma notícia
+# voltaria como pendente na busca seguinte. O rastro não aparece em aba
+# nenhuma do painel (não é pendente nem recusada e não tem recusadaEm) e
+# some sozinho DIAS_PARA_APAGAR_RECUSADA dias depois, na coleta agendada.
+STATUS_DO_RASTRO = "apagada"
 
 # Por quanto tempo uma notícia de outro site fica no site depois de
 # publicada. A página Notícias só mostra as 60 mais novas, então as antigas
@@ -108,14 +118,56 @@ def apagar_recusadas_antigas(db):
     no painel, que ordena por recusadaEm em vez de filtrar por status)."""
     limite = noticias.em_iso(datetime.now(timezone.utc) - timedelta(days=DIAS_PARA_APAGAR_RECUSADA))
     antigas = list(db.collection(FILA).where("recusadaEm", "<=", limite).stream())
+    _apagar_de_vez(db, antigas)
+    return len(antigas)
 
-    for inicio in range(0, len(antigas), 400):
+
+def _apagar_de_vez(db, registros):
+    for inicio in range(0, len(registros), 400):
         lote = db.batch()
-        for registro in antigas[inicio:inicio + 400]:
+        for registro in registros[inicio:inicio + 400]:
             lote.delete(registro.reference)
         lote.commit()
 
-    return len(antigas)
+
+def rastro_da_recusada(dados, apagada_em):
+    """O que fica de uma recusada apagada pelo botão do painel (ver
+    STATUS_DO_RASTRO): só o que impede a mesma notícia de voltar."""
+    return {
+        "status": STATUS_DO_RASTRO,
+        "chaveTitulo": dados.get("chaveTitulo") or "",
+        "coletadaEm": dados.get("coletadaEm") or apagada_em,
+        "apagadaEm": apagada_em,
+    }
+
+
+def apagar_todas_recusadas(db):
+    """Apaga agora todas as recusadas, de qualquer data (botão "Apagar todas
+    as recusadas" do painel Admin · Notícias). Título, resumo, imagem e o
+    resto somem na hora; fica só o rastro de cada uma. Devolve quantas."""
+    recusadas = list(db.collection(FILA).where("status", "==", "recusada").stream())
+    apagada_em = noticias.em_iso(datetime.now(timezone.utc))
+
+    for inicio in range(0, len(recusadas), 400):
+        lote = db.batch()
+        for registro in recusadas[inicio:inicio + 400]:
+            # set sem merge: o documento inteiro vira só o rastro
+            lote.set(registro.reference, rastro_da_recusada(registro.to_dict() or {}, apagada_em))
+        lote.commit()
+
+    return len(recusadas)
+
+
+def apagar_rastros_antigos(db):
+    """Apaga de vez os rastros com mais de DIAS_PARA_APAGAR_RECUSADA dias.
+    Chamada pela coleta agendada, junto com apagar_recusadas_antigas. Como a
+    data do rastro é a do clique (sempre depois da recusa), ele segura a
+    mesma notícia pelo menos pelo tempo que a recusada guardada seguraria.
+    Devolve quantos."""
+    limite = noticias.em_iso(datetime.now(timezone.utc) - timedelta(days=DIAS_PARA_APAGAR_RECUSADA))
+    antigos = list(db.collection(FILA).where("apagadaEm", "<=", limite).stream())
+    _apagar_de_vez(db, antigos)
+    return len(antigos)
 
 
 def _ids_da_lista(db, caminho):

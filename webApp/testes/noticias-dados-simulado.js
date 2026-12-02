@@ -256,20 +256,30 @@ export async function listarNoticiasPropriasPendentes() {
     return copia(estado().propriasPendentes || []);
 }
 
-// Apaga as recusadas com mais de 30 dias (no site quem faz é a função
-// limpar_noticias_recusadas). Devolve { apagadas }.
-export async function limparRecusadasAntigas() {
+// Apaga todas as recusadas (no site quem faz é a função
+// limpar_noticias_recusadas, que deixa um rastro de cada uma: aqui o rastro
+// fica como status 'apagada', fora de todas as abas). Devolve { apagadas }.
+export async function apagarRecusadas() {
     await chamada('gravar');
-    const limite = new Date(Date.now() - 30 * 24 * 3600 * 1000).toISOString();
-    const antes = estado().noticias.length;
-    estado().noticias = estado().noticias.filter((n) => !(n.status === 'recusada' && (n.recusadaEm || '') < limite));
-    const apagadas = antes - estado().noticias.length;
-    estado().gravacoes.push(['limpar-recusadas', apagadas]);
+    const agora = new Date().toISOString();
+    const recusadas = estado().noticias.filter((n) => n.status === 'recusada');
+    recusadas.forEach((noticia) => {
+        Object.keys(noticia).forEach((campo) => { if (!['id', 'chaveTitulo', 'coletadaEm'].includes(campo)) delete noticia[campo]; });
+        Object.assign(noticia, { status: 'apagada', apagadaEm: agora });
+    });
+    estado().gravacoes.push(['apagar-recusadas', recusadas.length]);
     // no site quem registra é a função limpar_noticias_recusadas
-    registrar(null, 'limpou', apagadas
-        ? `${apagadas} ${apagadas === 1 ? 'recusada' : 'recusadas'} com mais de 30 dias`
-        : 'nenhuma recusada com mais de 30 dias');
-    return { apagadas };
+    registrar(null, 'limpou', recusadas.length
+        ? `${recusadas.length} ${recusadas.length === 1 ? 'recusada' : 'recusadas'}`
+        : 'nenhuma recusada para apagar');
+    return { apagadas: recusadas.length };
+}
+
+// As últimas limpezas do histórico, da mais nova para a mais antiga.
+export async function listarLimpezas(quantas = 5) {
+    await chamada('listar');
+    return copia(estado().historicoNoticias || []).filter((r) => r.acao === 'limpou')
+        .sort((a, b) => String(b.em).localeCompare(String(a.em))).slice(0, quantas);
 }
 
 export function observarAdmin(aoMudar) {
