@@ -40,6 +40,9 @@ node_modules/
 web/node_modules/
 .DS_Store
 
-firebase-debug.log
+# logs da Firebase e dos emuladores (firebase-debug.log, firestore-debug.log,
+# ui-debug.log...): podem ter o e-mail da conta e caminhos do computador
+*-debug.log
+*-debug.*.log
 functions/.env
 .claude/
