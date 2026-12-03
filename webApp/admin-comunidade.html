@@ -70,6 +70,18 @@
                     <button type="button" class="com-chip" data-mostrar="relatos" aria-pressed="false">Problemas e
                         sugestões <span id="com-relatos-abertos"></span></button>
                 </div>
+                <!-- só no filtro Problemas e sugestões: escolher quais apagar (admin-comunidade.js) -->
+                <div id="com-selecao" class="com-selecao" role="group" aria-label="Apagar problemas e sugestões" hidden>
+                    <label class="com-selecao-todos"><input type="checkbox" id="com-selecionar-todos"> Selecionar
+                        todos</label>
+                    <button type="button" id="com-selecionar-resolvidos" class="com-selecao-link">Só os
+                        resolvidos</button>
+                    <span id="com-selecao-quantos" class="com-selecao-quantos" aria-live="polite">Nenhum
+                        selecionado</span>
+                    <button type="button" id="com-apagar-selecionados" class="btn btn-secundario com-apagar" disabled>Apagar
+                        selecionados</button>
+                </div>
+                <p id="com-selecao-aviso" class="com-selecao-aviso" role="status" hidden></p>
                 <div id="com-novidades" class="com-lista"></div>
                 <button type="button" id="com-novidades-mais" class="btn btn-secundario historico-mais" hidden>Carregar
                     mais</button>
@@ -77,9 +89,9 @@
 
             <!-- ---------- HISTÓRICO: comunidade_historico, com filtros ---------- -->
             <div id="painel-historico" role="tabpanel" aria-labelledby="aba-historico" hidden>
-                <p class="historico-dica">Tudo o que acontece nos comentários, notas e dúvidas das instituições,
-                    inclusive o que foi apagado: o texto fica guardado aqui. Ninguém consegue apagar ou mudar estes
-                    registros.</p>
+                <p class="historico-dica">Tudo o que acontece nos comentários, notas e dúvidas das instituições, e
+                    quem apagou problemas e sugestões, inclusive o que foi apagado: o texto fica guardado aqui.
+                    Ninguém consegue apagar ou mudar estes registros.</p>
                 <!-- busca, Quando, Quem, O que fez e Instituição: historico-filtros.js -->
                 <div id="historico-filtros"></div>
                 <div class="tabela-container">

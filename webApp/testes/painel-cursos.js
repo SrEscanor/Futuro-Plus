@@ -24,9 +24,19 @@ const cursos = new Map(catalogo.map((curso) => {
     return [curso.slug, dados];
 }));
 ['zootecnia', 'vestuario', 'turismo-receptivo'].forEach((id) => cursos.delete(id));
+const HORA = 60 * 60 * 1000;
+const haTempo = (horas) => new Date(Date.now() - horas * HORA).toISOString();
 Object.assign(cursos.get('administracao'), {
     duracao: '4 semestres', descricao: 'Texto que eu escrevi à mão no painel.',
-    camposEditados: ['duracao', 'descricao'], atualizadoPor: 'admin@teste', editadoManualmente: true
+    camposEditados: ['duracao', 'descricao'], atualizadoPor: 'admin@teste', editadoManualmente: true,
+    editadoEm: haTempo(2)
+});
+// outro editado à mão, mas há 40 dias (filtro "Há mais de 30 dias")
+const antigo = catalogo.find((c) => !['administracao', 'desenvolvimento-de-sistemas', 'quimica', 'zootecnia', 'vestuario',
+    'turismo-receptivo'].includes(c.slug));
+Object.assign(cursos.get(antigo.slug), {
+    atuacao: 'Texto de atuação reescrito à mão.', camposEditados: ['atuacao'], atualizadoPor: 'ana@teste',
+    editadoManualmente: true, editadoEm: haTempo(24 * 40)
 });
 cursos.get('desenvolvimento-de-sistemas').cargaHoraria = 1000;
 Object.assign(cursos.get('quimica'), { duracao: '', eixos: [] });
@@ -43,6 +53,33 @@ teste.colecoes.instituicoes = new Map([
     ['i2', { cursos: [{ nome: 'Administração' }] }]
 ]);
 teste.catalogo = catalogo;
+
+// aba Histórico (cursos_historico): o que já tinha acontecido no painel
+teste.historicoCursos = [
+    {
+        id: 'hc-a', acao: 'editou', cursoId: antigo.slug, cursoNome: antigo.nome, email: 'ana@teste', uid: 'u2', em: haTempo(24 * 40),
+        mudancas: [
+            { campo: 'atuacao', antes: antigo.atuacao || '', depois: 'Texto de atuação reescrito à mão.' },
+            { campo: 'imagemUrl', antes: '', depois: 'https://exemplo.com/capa.webp' },
+            { campo: 'matriz', antes: '', depois: '' }
+        ]
+    },
+    {
+        id: 'hc-b', acao: 'importou', email: 'ana@teste', uid: 'u2', em: haTempo(24 * 5),
+        arquivo: 'cursos-etec.csv · 230 cursos técnicos (Etec)',
+        detalhe: '2 cursos novos, 5 campos preenchidos, 1 informação substituída',
+        cursos: ['Zootecnia', 'Vestuário', 'Química', 'Desenvolvimento de Sistemas']
+    },
+    { id: 'hc-c', acao: 'enviou_capa', eixo: 'Gestão e Negócios', email: 'ana@teste', uid: 'u2', em: haTempo(26) },
+    {
+        id: 'hc-d', acao: 'editou', cursoId: 'administracao', cursoNome: 'Administração', email: 'admin@teste', uid: 'u1', em: haTempo(2),
+        mudancas: [
+            { campo: 'duracao', antes: '3 semestres', depois: '4 semestres' },
+            { campo: 'descricao', antes: 'O profissional formado em Administração planeja, organiza e controla as rotinas da empresa.',
+                depois: 'Texto que eu escrevi à mão no painel.' }
+        ]
+    }
+];
 
 // ---- funções do servidor ----
 const demandaColetada = {};
@@ -100,7 +137,9 @@ simularFuncoes({
 
 await fingirLogin();
 window.confirm = () => true;
-await carregarComSimulacoes('/assets/js/admin-cursos.js');
+await carregarComSimulacoes('/assets/js/admin-cursos.js', {
+    trocas: { 'cursos-historico.js': '/testes/cursos-historico-simulado.js' }
+});
 
 // ---- ferramentas ----
 

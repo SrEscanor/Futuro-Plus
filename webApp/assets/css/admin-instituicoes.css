@@ -2251,3 +2251,80 @@ tbody tr:hover {
         white-space: normal;
     }
 }
+
+/* ---- Catálogo de cursos: o "Quando" dos editados à mão e o Histórico ---- */
+/* a coluna das mudanças é larga: sem largura própria, o e-mail de quem
+   fez quebrava no meio */
+.tabela-historico-cursos th:nth-child(2) {
+    width: 200px;
+}
+
+.tabela-historico-cursos th:nth-child(3) {
+    width: 22%;
+}
+
+.acoes-toolbar .filtro-historico {
+    grid-auto-flow: column;
+    align-items: center;
+    gap: 8px;
+    flex: 0 0 auto;
+}
+
+.acoes-toolbar .filtro-historico select {
+    width: auto;
+    min-width: 170px;
+}
+
+.historico-curso {
+    font-weight: 700;
+    color: var(--blue-dark);
+    text-decoration: none;
+}
+
+.historico-curso:hover {
+    text-decoration: underline;
+}
+
+.historico-mudancas {
+    list-style: none;
+    display: grid;
+    gap: 4px;
+    margin-top: 6px;
+    padding-left: 12px;
+    border-left: 2px solid var(--line);
+    font-size: 13px;
+    line-height: 1.5;
+    overflow-wrap: anywhere;
+}
+
+.historico-mudancas .mudanca-antes {
+    color: var(--ink-soft);
+    text-decoration: line-through;
+    text-decoration-color: rgba(220, 38, 38, 0.4);
+}
+
+.historico-mudancas .mudanca-depois {
+    color: var(--ink);
+}
+
+.historico-arquivo {
+    font-weight: 600;
+    overflow-wrap: anywhere;
+}
+
+.historico-cursos-importados {
+    margin-top: 6px;
+    font-size: 12.5px;
+}
+
+.historico-cursos-importados summary {
+    font-weight: 700;
+    color: var(--blue);
+    cursor: pointer;
+}
+
+.historico-cursos-importados p {
+    margin-top: 6px;
+    line-height: 1.5;
+    color: var(--ink-soft);
+}

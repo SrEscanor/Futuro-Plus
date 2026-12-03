@@ -935,6 +935,49 @@ def testar_relatos():
         status, _ = chamar(main.resolver_relato, {"id": "relato_disfarcado", "resolvido": True}, token="admin1")
         conferir("id com cara de relato, mas de outro aviso, também", status == 404
                  and "resolvido" not in docs["avisos_admin/relato_disfarcado"])
+
+        # "Apagar selecionados" no filtro Problemas e sugestões
+        antes = relatos_gravados()
+        alvo = [c for c in antes if docs[c].get("tipo") == "relato"][:2]
+        ids = [c.split("/")[1] for c in alvo]
+        momento = datetime(2026, 12, 2, 15, 0, tzinfo=timezone.utc)
+        docs[alvo[0]].update({"em": momento, "resolvido": True})
+        status, resposta = chamar(main.apagar_relatos, {"ids": ids}, token="aluno1")
+        conferir("quem não é admin não apaga relato", status == 403 and relatos_gravados() == antes, resposta)
+        for corpo, motivo in (({}, "pedido sem a lista"), ({"ids": []}, "lista vazia"),
+                              ({"ids": [f"relato_x{i}" for i in range(101)]}, "mais de 100 de uma vez"),
+                              ({"ids": [ids[0], "avaliacao_u1_c1"]}, "id que não é de relato"),
+                              ({"ids": ["relato_../x"]}, "id estranho"), ({"ids": [123]}, "id que não é texto")):
+            status, resposta = chamar(main.apagar_relatos, corpo, token="admin1")
+            conferir(f"apagar recusa {motivo}, sem apagar nada",
+                     status == 400 and resposta.get("erro") and relatos_gravados() == antes, resposta)
+
+        historico_antes = {c for c in docs if c.startswith("comunidade_historico/")}
+        status, resposta = chamar(main.apagar_relatos,
+                                  {"ids": [*ids, ids[0], "relato_naoexiste", "relato_disfarcado"]}, token="admin1")
+        conferir("apaga só os relatos escolhidos (o repetido conta uma vez)",
+                 status == 200 and resposta.get("apagados") == 2
+                 and relatos_gravados() == [c for c in antes if c not in alvo], resposta)
+        conferir("aviso que não é relato fica, mesmo com id de relato",
+                 "avisos_admin/relato_disfarcado" in docs and "avisos_admin/avaliacao_u1_c1" in docs)
+        novos = [c for c in docs if c.startswith("comunidade_historico/") and c not in historico_antes]
+        registro = docs[novos[0]] if len(novos) == 1 else {}
+        conferir("fica um registro no Histórico com quem apagou e quantos",
+                 len(novos) == 1 and novos[0].startswith("comunidade_historico/relatos-")
+                 and (registro.get("acao"), registro.get("tipo"), registro.get("email"), registro.get("admin"),
+                      registro.get("quantos")) == ("apagou_relatos", "relato", "admin1@exemplo.com", True, 2)
+                 and registro.get("em") is main.firestore.SERVER_TIMESTAMP, registro)
+        copias = {copia["id"]: copia for copia in registro.get("relatosApagados", [])}
+        primeira = copias.get(ids[0], {})
+        conferir("com uma cópia de cada relato apagado (tipo, página, nome, texto, resolvido e data)",
+                 set(copias) == set(ids) and primeira.get("resolvido") is True and primeira.get("escritoEm") == momento
+                 and primeira.get("subtipo") in relatos.TIPOS and primeira.get("pagina") and primeira.get("nome")
+                 and primeira.get("texto"), registro)
+        status, resposta = chamar(main.apagar_relatos, {"ids": ids}, token="admin1")
+        conferir("apagar de novo o que já saiu não apaga nem registra nada",
+                 status == 200 and resposta.get("apagados") == 0
+                 and len([c for c in docs if c.startswith("comunidade_historico/")]) == len(historico_antes) + 1,
+                 resposta)
     finally:
         for s in simulacoes:
             s.stop()

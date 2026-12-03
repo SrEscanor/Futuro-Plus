@@ -72,6 +72,28 @@ export async function resolverRelato(id, resolvido) {
     return resolvido ? { resolvido: true, resolvidoPor: email, resolvidoEm: agora } : { resolvido: false };
 }
 
+// como a função apagar_relatos: tira os relatos dos avisos e põe no
+// histórico quem apagou, com uma cópia de cada um
+export async function apagarRelatos(ids) {
+    await chamada('gravar');
+    if (!Array.isArray(ids) || !ids.length || ids.length > 100) throw new Error('Escolha de 1 a 100 relatos por vez.');
+    const saem = estado().avisos.filter((a) => a.tipo === 'relato' && ids.includes(a.id));
+    estado().avisos = estado().avisos.filter((a) => !saem.includes(a));
+    estado().gravacoes.push(['apagar', saem.map((a) => a.id)]);
+    if (saem.length) {
+        const email = estado().email || 'admin@teste';
+        estado().historico.push({
+            id: `relatos-${Date.now()}`, acao: 'apagou_relatos', tipo: 'relato', em: new Date().toISOString(),
+            uid: 'u1', nome: 'Ana', email, admin: true, sistema: false, propria: false, quantos: saem.length,
+            relatosApagados: saem.map((a) => ({
+                id: a.id, subtipo: a.subtipo, nome: a.nome, texto: a.texto, pagina: a.pagina,
+                paginaTitulo: a.paginaTitulo, resolvido: a.resolvido === true, escritoEm: a.em
+            }))
+        });
+    }
+    return { apagados: saem.length };
+}
+
 export async function marcarAvisosVistos() {
     await chamada('gravar');
     const agora = new Date().toISOString();

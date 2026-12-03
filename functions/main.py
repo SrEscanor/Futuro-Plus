@@ -578,6 +578,32 @@ def resolver_relato(req: https_fn.Request) -> https_fn.Response:
         return _resposta_json(500, {"erro": "Não deu para salvar agora. Tente de novo em alguns minutos."})
 
 
+@https_fn.on_request(
+    cors=options.CorsOptions(cors_origins="*", cors_methods=["get", "post"]),
+    region=options.SupportedRegion.SOUTHAMERICA_EAST1,
+    max_instances=2,
+    memory=options.MemoryOption.MB_256,
+    timeout_sec=30,
+)
+def apagar_relatos(req: https_fn.Request) -> https_fn.Response:
+    """Botão "Apagar selecionados" dos problemas e sugestões no painel
+    Admin · Comunidade. Só admin; a aba Histórico guarda quem apagou e uma
+    cópia de cada relato (relatos.apagar)."""
+    if req.method == "OPTIONS":
+        return https_fn.Response(status=204)
+
+    try:
+        db = firestore.client()
+        uid, erro = _exigir_admin(req, db)
+        if erro:
+            return erro
+        status, dados = relatos.apagar(db, uid, req.get_json(silent=True) or {})
+        return _resposta_json(status, dados)
+    except Exception as erro:
+        print(f"Erro ao apagar os relatos: {erro}")
+        return _resposta_json(500, {"erro": "Não deu para apagar agora. Tente de novo em alguns minutos."})
+
+
 def _exigir_admin(req, db):
     """Devolve (uid, None) quando quem chama é administrador, ou (None,
     resposta de erro) para devolver na hora."""

@@ -14,6 +14,24 @@ import {
     ligarMatrizes, limparMatrizes, matrizesParaSalvar, prepararMatrizesDoCurso, problemaParaSalvar,
     receberPdfDaMatriz as receberPdfNosCartoes
 } from './admin-matriz.js';
+import { listarHistoricoCursos, registrarNoHistorico } from './cursos-historico.js';
+import { campoAcao, campoQuem, historicoComFiltros, periodo } from './historico-filtros.js';
+import { dataHora, haQuantoTempo } from './noticias-proprias-util.js';
+
+// Painel Admin · Catálogo de cursos, em duas abas:
+//
+//   Catálogo   as três fontes de dados de um curso (CSV do catálogo oficial,
+//              matriz curricular e capas dos eixos) e a tabela dos cursos.
+//              Curso editado à mão mostra quem editou e quando, e o filtro
+//              "Editados à mão" escolhe também o período.
+//   Histórico  tudo o que muda por aqui (cursos_historico, ver
+//              cursos-historico.js), com busca e filtros (Quando, Quem, O
+//              que fez e Curso). Abre direto com admin-cursos.html#historico.
+//              Registros:
+//                editou        cursoId, cursoNome, mudancas [{ campo, antes, depois }]
+//                importou      arquivo, detalhe, cursos (nomes dos que mudaram)
+//                enviou_capa   eixo
+//                removeu_capa  eixo
 
 const CURSOS_COLLECTION = 'cursos';
 const INSTITUICOES_COLLECTION = 'instituicoes';
@@ -50,7 +68,27 @@ let editandoId = null;
 let matrizesEmEdicao = [];
 let filtroIncompletos = false;
 let filtroEditados = false;
+// período do filtro dos editados à mão: '', 'hoje', '7', '30' ou 'antigos'
+let filtroEditadosQuando = '';
 let filtroSemMatriz = false;
+
+const DIA = 24 * 60 * 60 * 1000;
+
+// Quando o curso foi editado à mão pela última vez. Curso editado antes de
+// "editadoEm" existir usa a última gravação feita no painel.
+function editadoEm(curso) {
+    return curso.editadoEm || curso.atualizadoEm || '';
+}
+
+// O período do filtro "Editados à mão": as opções dos históricos (hoje, 7 e
+// 30 dias) e "há mais de 30 dias"
+function editadoNoPeriodo(curso) {
+    if (!filtroEditadosQuando) return true;
+    const tempo = new Date(editadoEm(curso) || 0).getTime() || 0;
+    if (filtroEditadosQuando === 'antigos') return tempo < Date.now() - 30 * DIA;
+    const [inicio] = periodo({ quando: filtroEditadosQuando });
+    return inicio === null || tempo >= inicio;
+}
 // imagens já enviadas para cada eixo: { slug: endereço }
 let fotosDosEixos = {};
 
@@ -63,7 +101,9 @@ const EXTRATORES_ORDENACAO = {
     duracao: (c) => c.duracao || '',
     cargaHoraria: (c) => c.cargaHoraria || 0,
     demanda: (c) => resumoDaDemanda(c.demanda)?.porVaga ?? -1,
-    unidades: (c) => unidadesPorCurso.get(normalizar(c.nome)) || 0
+    unidades: (c) => unidadesPorCurso.get(normalizar(c.nome)) || 0,
+    // sem coluna própria: é a ordem enquanto o filtro "Editados à mão" está ligado
+    editadoEm: (c) => new Date(editadoEm(c) || 0).getTime() || 0
 };
 
 let ordenacao = { coluna: 'nome', direcao: 'asc' };
@@ -186,7 +226,7 @@ function renderizarTabela() {
 
     const linhas = cursosCache
         .filter((c) => !filtroIncompletos || faltando(c).length)
-        .filter((c) => !filtroEditados || (c.camposEditados || []).length)
+        .filter((c) => !filtroEditados || ((c.camposEditados || []).length && editadoNoPeriodo(c)))
         .filter((c) => !filtroSemMatriz || !temMatriz(c))
         .filter((c) => !filtro || normalizar([
             c.nome, (c.eixos || []).join(' '), (c.modalidades || []).join(' ')
@@ -202,9 +242,11 @@ function renderizarTabela() {
         });
 
     if (!linhas.length) {
-        corpo.innerHTML = `<tr><td colspan="7" class="tabela-vazia">
-            ${cursosCache.length ? 'Nenhum curso encontrado.' : 'Nenhum curso importado ainda. Envie o CSV do catálogo no primeiro quadro acima.'}
-        </td></tr>`;
+        let vazio = 'Nenhum curso importado ainda. Envie o CSV do catálogo no primeiro quadro acima.';
+        if (cursosCache.length) {
+            vazio = filtroEditados && filtroEditadosQuando ? 'Nenhum curso editado à mão nesse período.' : 'Nenhum curso encontrado.';
+        }
+        corpo.innerHTML = `<tr><td colspan="7" class="tabela-vazia">${vazio}</td></tr>`;
         return;
     }
 
@@ -226,7 +268,7 @@ function renderizarTabela() {
                 ${c.preRequisitos ? `<div class="pendencia pendencia--info" title="${escapeHtml(c.preRequisitos)}">exige formação anterior</div>` : ''}
                 ${matrizes ? `<div class="pendencia pendencia--info">${matrizes === 1 ? 'matriz cadastrada' : `${matrizes} matrizes cadastradas`}</div>` : ''}
                 ${fatec ? `<div class="pendencia pendencia--info">${escapeHtml(fatec)}</div>` : ''}
-                ${(c.camposEditados || []).length ? `<div class="pendencia pendencia--manual" title="${escapeHtml(c.atualizadoEm ? new Date(c.atualizadoEm).toLocaleString('pt-BR') : '')}">✏️ editado à mão por ${escapeHtml(c.atualizadoPor || '—')}: ${escapeHtml(c.camposEditados.map((x) => ROTULO_CAMPO[x] || x).join(', '))}</div>` : ''}
+                ${seloDeEditado(c)}
             </td>
             <td class="col-eixo" data-rotulo="Eixo">${escapeHtml((c.eixos || []).join(', ') || '—')}</td>
             <td class="col-duracao" data-rotulo="Duração">${escapeHtml(c.duracao || '—')}</td>
@@ -259,6 +301,18 @@ const ROTULO_CAMPO = {
     nivel: 'nível',
     nome: 'nome'
 };
+
+// "✏️ editado à mão por ana@... em 02/12/2026 15h30: duração, o que você aprende"
+function seloDeEditado(curso) {
+    const campos = curso.camposEditados || [];
+    if (!campos.length) return '';
+    const quem = curso.atualizadoPor ? ` por ${escapeHtml(curso.atualizadoPor)}` : '';
+    const quando = editadoEm(curso) ? ` em ${escapeHtml(dataHora(editadoEm(curso)))}` : '';
+    return `<div class="pendencia pendencia--manual">✏️ editado à mão${quem}${quando}: ${escapeHtml(campos.map((x) => ROTULO_CAMPO[x] || x).join(', '))}</div>`;
+}
+
+// "1 curso novo" / "3 cursos novos"
+const contar = (quantos, um, varios) => `${quantos} ${quantos === 1 ? um : varios}`;
 
 // O que o arquivo deixa em branco (a duração de várias especializações, por
 // exemplo) nunca apaga o que já estava preenchido; o resto passa pela janela
@@ -300,6 +354,18 @@ async function gravarCatalogo(catalogo, descricaoDoArquivo) {
     await carregarCursos();
 
     const substituidas = plano.substituir.length - manter.size;
+    if (escritas.length) {
+        registrarNoHistorico({
+            acao: 'importou',
+            arquivo: String(descricaoDoArquivo || '').slice(0, 200),
+            detalhe: [
+                contar(plano.novos.length, 'curso novo', 'cursos novos'),
+                contar(plano.preencher.length, 'campo preenchido', 'campos preenchidos'),
+                contar(substituidas, 'informação substituída', 'informações substituídas')
+            ].join(', '),
+            cursos: escritas.map(([id, dados]) => existentes.get(id)?.nome || dados.nome || id).slice(0, 300)
+        }).catch((erro) => console.warn('A importação foi gravada, mas não entrou no histórico:', erro));
+    }
     mostrarStatus('status-importacao',
         `Importação concluída: ${plano.novos.length} curso(s) novo(s), `
         + `${plano.preencher.length} campo(s) preenchido(s), ${substituidas} informação(ões) substituída(s)`
@@ -530,6 +596,8 @@ async function receberCapaDoEixo(arquivo) {
         const { url, aviso } = await enviarCapa({ alvo: 'eixo', id: slug, arquivo });
         fotosDosEixos = { ...fotosDosEixos, [slug]: url };
         renderizarCapasDosEixos();
+        registrarNoHistorico({ acao: 'enviou_capa', eixo: nome })
+            .catch((erro) => console.warn('A capa foi enviada, mas não entrou no histórico:', erro));
         mostrarStatus('status-capas', `Capa de ${nome} publicada: já vale para os cursos do eixo.${aviso ? ` ${aviso}` : ''}`,
             aviso ? '' : 'ok');
     } catch (err) {
@@ -547,6 +615,8 @@ async function removerCapa(slug, nome) {
         const { [slug]: _removida, ...restantes } = fotosDosEixos;
         fotosDosEixos = restantes;
         renderizarCapasDosEixos();
+        registrarNoHistorico({ acao: 'removeu_capa', eixo: nome })
+            .catch((erro) => console.warn('A capa foi removida, mas não entrou no histórico:', erro));
         mostrarStatus('status-capas', `Imagem de ${nome} removida. O eixo voltou para a capa desenhada.`, 'ok');
     } catch (err) {
         console.error('Erro ao remover a capa do eixo:', err);
@@ -620,6 +690,38 @@ function fecharFormulario() {
     limparMatrizes();
 }
 
+// A matriz curricular mudou? Compara as três formas de guardar (a lista
+// antiga do SIGA, a da Fatec e as das Etecs) antes e depois de salvar.
+function mudouAMatriz(antes, campo, valor, listaDoSiga) {
+    const forma = (curso) => JSON.stringify([curso.matrizes || [], curso.matrizFatec || null, curso.matrizesEtec || []]);
+    const depois = { ...antes, matrizes: listaDoSiga, [campo]: valor || (campo === 'matrizFatec' ? null : []) };
+    return forma(antes) !== forma(depois);
+}
+
+// O que vai para o histórico: os campos de controle e as matrizes (grandes
+// demais; entram só como "matriz curricular mudou") ficam de fora
+const FORA_DO_HISTORICO = ['atualizadoEm', 'atualizadoPor', 'camposEditados', 'editadoManualmente', 'editadoEm',
+    'matrizes', 'matrizFatec', 'matrizesEtec'];
+const LIMITE_NO_HISTORICO = 500;
+
+function valorNoHistorico(valor) {
+    if (typeof valor === 'boolean') return valor ? 'sim' : 'não';
+    if (valorVazio(valor)) return '';
+    if (Array.isArray(valor)) return valor.join(', ').slice(0, LIMITE_NO_HISTORICO);
+    return String(valor).slice(0, LIMITE_NO_HISTORICO);
+}
+
+// O que mudou no "Salvar curso", campo a campo: [{ campo, antes, depois }]
+function mudancasDoCurso(antes, dados, matrizMudou) {
+    const mudancas = Object.entries(dados)
+        .filter(([campo]) => !FORA_DO_HISTORICO.includes(campo))
+        .filter(([campo, novo]) => !(valorVazio(novo) && valorVazio(antes[campo]))
+            && JSON.stringify(novo) !== JSON.stringify(antes[campo]))
+        .map(([campo, novo]) => ({ campo, antes: valorNoHistorico(antes[campo]), depois: valorNoHistorico(novo) }));
+    if (matrizMudou) mudancas.push({ campo: 'matriz', antes: '', depois: '' });
+    return mudancas;
+}
+
 async function salvarCurso(evento) {
     evento.preventDefault();
     if (!editandoId) return;
@@ -647,16 +749,18 @@ async function salvarCurso(evento) {
         matrizes: matrizesEmEdicao,
         atualizadoEm: new Date().toISOString()
     };
+    const antes = cursosCache.find((c) => c.id === editandoId) || {};
+
     // Matrizes interativas: "matrizFatec" ou "matrizesEtec"; sem nenhuma, o
     // campo sai do curso. Na Etec, a matriz antiga do SIGA já foi convertida
     // nos cartões, então a lista antiga ("matrizes") é esvaziada.
     const { campo, valor } = matrizesParaSalvar();
+    const matrizMudou = mudouAMatriz(antes, campo, valor, superior ? dados.matrizes : []);
     dados[campo] = valor || deleteField();
     if (!superior) dados.matrizes = [];
 
     // Guarda QUAIS campos você mexeu, e não só que o curso foi editado: é
     // isso que permite revisar depois, na importação, só o que conflita.
-    const antes = cursosCache.find((c) => c.id === editandoId) || {};
     const mexidos = Object.keys(dados).filter((campo) => {
         if (CAMPOS_FORA_DO_CATALOGO.includes(campo)) return false;
         const novo = dados[campo];
@@ -671,15 +775,165 @@ async function salvarCurso(evento) {
     dados.camposEditados = [...new Set([...(antes.camposEditados || []), ...mexidos])];
     dados.editadoManualmente = dados.camposEditados.length > 0;
     dados.atualizadoPor = auth.currentUser?.email || '';
+    // a data do "editado à mão" só anda quando um campo do catálogo mudou
+    // (trocar só a matriz ou a capa não conta, como em camposEditados)
+    if (mexidos.length) dados.editadoEm = dados.atualizadoEm;
 
+    const id = editandoId;
+    const mudancas = mudancasDoCurso(antes, dados, matrizMudou);
     try {
-        await setDoc(doc(db, CURSOS_COLLECTION, editandoId), dados, { merge: true });
+        await setDoc(doc(db, CURSOS_COLLECTION, id), dados, { merge: true });
+        // o curso já está salvo: se o histórico falhar, fica só o aviso no console
+        if (mudancas.length) {
+            registrarNoHistorico({ acao: 'editou', cursoId: id, cursoNome: antes.nome || id, mudancas })
+                .catch((erro) => console.warn('O curso foi salvo, mas não entrou no histórico:', erro));
+        }
         fecharFormulario();
         await carregarCursos();
     } catch (err) {
         console.error('Erro ao salvar o curso:', err);
         alert('Erro ao salvar o curso: ' + err.message);
     }
+}
+
+// ========================================================
+// Histórico (cursos_historico)
+// ========================================================
+
+// [texto, cor] de cada ação (as cores são as dos outros históricos)
+const ACOES_CURSOS = {
+    editou: ['editou o curso', 'neutra'],
+    importou: ['importou o catálogo', 'positiva'],
+    enviou_capa: ['enviou a capa do eixo', 'positiva'],
+    removeu_capa: ['removeu a capa do eixo', 'negativa']
+};
+
+const ROTULO_NO_HISTORICO = { ...ROTULO_CAMPO, imagemUrl: 'capa do curso', matriz: 'matriz curricular' };
+// campos que guardam um endereço: o histórico diz só se foi colocado,
+// trocado ou tirado (com o final certo: "capa" é "a", "plano" é "o")
+const CAMPOS_DE_ENDERECO = { imagemUrl: 'a', planoCursoUrl: 'o' };
+
+function trechoDoHistorico(texto, limite = 180) {
+    const limpo = String(texto ?? '').replace(/\s+/g, ' ').trim();
+    return limpo.length <= limite ? limpo : `${limpo.slice(0, limite - 1).trimEnd()}…`;
+}
+
+function mudancaHtml({ campo, antes, depois }) {
+    const rotulo = `<strong>${escapeHtml(ROTULO_NO_HISTORICO[campo] || campo)}</strong>`;
+    if (campo === 'matriz') return `<li>${rotulo} mudou</li>`;
+    if (CAMPOS_DE_ENDERECO[campo]) {
+        const fim = CAMPOS_DE_ENDERECO[campo];
+        let acao = `trocad${fim}`;
+        if (!antes) acao = `colocad${fim}`;
+        else if (!depois) acao = `tirad${fim}`;
+        const abrir = /^https:\/\//i.test(depois || '')
+            ? ` <a href="${escapeHtml(depois)}" target="_blank" rel="noopener">abrir</a>` : '';
+        return `<li>${rotulo}: ${acao}${abrir}</li>`;
+    }
+    const valor = (texto, classe) => `<span class="${classe}">${texto ? `“${escapeHtml(trechoDoHistorico(texto))}”` : 'vazio'}</span>`;
+    return `<li>${rotulo}: ${valor(antes, 'mudanca-antes')} → ${valor(depois, 'mudanca-depois')}</li>`;
+}
+
+function conteudoDoRegistro(registro) {
+    switch (registro.acao) {
+        case 'editou': {
+            const curso = `<a class="historico-curso" href="curso.html?c=${encodeURIComponent(registro.cursoId || '')}" target="_blank"
+                rel="noopener">${escapeHtml(registro.cursoNome || registro.cursoId || 'Curso')}</a>`;
+            const mudancas = registro.mudancas || [];
+            return curso + (mudancas.length ? `<ul class="historico-mudancas">${mudancas.map(mudancaHtml).join('')}</ul>` : '');
+        }
+        case 'importou': {
+            const cursos = registro.cursos || [];
+            const lista = cursos.length ? `
+                <details class="historico-cursos-importados">
+                    <summary>${cursos.length === 1 ? 'Ver o curso que mudou' : `Ver os ${cursos.length} cursos que mudaram`}</summary>
+                    <p>${escapeHtml(cursos.join(', '))}</p>
+                </details>` : '';
+            return `<span class="historico-arquivo">${escapeHtml(registro.arquivo || 'Arquivo CSV')}</span>${lista}`;
+        }
+        case 'enviou_capa':
+        case 'removeu_capa':
+            return `Eixo <strong>${escapeHtml(registro.eixo || '')}</strong>`;
+        default:
+            return '';
+    }
+}
+
+function linhaDoHistorico(registro) {
+    const [texto, cor] = ACOES_CURSOS[registro.acao] || [registro.acao || 'fez algo', 'neutra'];
+    let detalhe = '';
+    if (registro.acao === 'editou') detalhe = contar((registro.mudancas || []).length, 'campo', 'campos');
+    if (registro.acao === 'importou') detalhe = registro.detalhe || '';
+    return `
+        <tr>
+            <td class="historico-quando"><strong>${escapeHtml(dataHora(registro.em))}</strong><small>${escapeHtml(haQuantoTempo(registro.em))}</small></td>
+            <td class="historico-quem">${escapeHtml(registro.email || 'sem e-mail')}</td>
+            <td><span class="historico-acao historico-acao--${cor}">${escapeHtml(texto)}</span>${detalhe
+                ? ` <small class="historico-detalhe">${escapeHtml(detalhe)}</small>` : ''}</td>
+            <td class="historico-conteudo">${conteudoDoRegistro(registro)}</td>
+        </tr>`;
+}
+
+function desenharHistorico(registros, { filtrando, carregando, erro }) {
+    const vazio = (texto) => `<tr><td colspan="4" class="tabela-vazia">${texto}</td></tr>`;
+    let html;
+    if (carregando) html = vazio('Carregando histórico...');
+    else if (erro) html = vazio('Não foi possível carregar o histórico agora.');
+    else if (registros.length) html = registros.map(linhaDoHistorico).join('');
+    else {
+        html = vazio(filtrando ? 'Nenhum registro com esses filtros.'
+            : 'Nada registrado ainda. O histórico começa na próxima edição, importação ou capa feita neste painel.');
+    }
+    document.getElementById('historico-corpo').innerHTML = html;
+}
+
+// onde a busca procura: curso, e-mail, eixo, arquivo e os textos que mudaram
+function textoDeBusca(registro) {
+    return [
+        registro.cursoNome, registro.email, registro.eixo, registro.arquivo, registro.detalhe, ...(registro.cursos || []),
+        ...(registro.mudancas || []).flatMap((m) => [ROTULO_NO_HISTORICO[m.campo] || m.campo, m.antes, m.depois])
+    ].filter(Boolean).join(' ');
+}
+
+let historico = null;
+function carregarHistorico() {
+    historico ||= historicoComFiltros({
+        barra: document.getElementById('historico-filtros'),
+        botaoMais: document.getElementById('historico-mais'),
+        buscarPagina: (cursor) => listarHistoricoCursos({ depois: cursor }),
+        desenhar: desenharHistorico,
+        busca: { dica: 'Curso, campo, texto ou e-mail…', texto: textoDeBusca },
+        campos: [
+            campoQuem(),
+            campoAcao(ACOES_CURSOS),
+            {
+                // pelo nome: assim a importação que mexeu no curso também aparece
+                chave: 'curso',
+                rotulo: 'Curso',
+                todos: 'Todos',
+                opcoes: (registros) => [...new Set(registros.map((r) => r.cursoNome).filter(Boolean))]
+                    .sort((a, b) => a.localeCompare(b, 'pt-BR')).map((nome) => [nome, nome]),
+                testar: (registro, valor) => registro.cursoNome === valor || (registro.cursos || []).includes(valor)
+            }
+        ]
+    });
+    historico.recarregar();
+}
+
+function abrirAba(aba, { focar = false } = {}) {
+    const abas = ['catalogo', 'historico'];
+    if (!abas.includes(aba)) return;
+    for (const nome of abas) {
+        const botao = document.getElementById(`aba-${nome}`);
+        const ativa = nome === aba;
+        botao.classList.toggle('aba-admin--ativa', ativa);
+        botao.setAttribute('aria-selected', String(ativa));
+        botao.tabIndex = ativa ? 0 : -1;
+        document.getElementById(`painel-${nome}`).hidden = !ativa;
+        if (ativa && focar) botao.focus();
+    }
+    history.replaceState(null, '', aba === 'historico' ? '#historico' : location.pathname + location.search);
+    if (aba === 'historico') carregarHistorico();
 }
 
 // ========================================================
@@ -709,6 +963,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             document.getElementById('admin-email').textContent = user.email || '';
             document.getElementById('admin-app').style.display = 'block';
+            if (location.hash === '#historico') abrirAba('historico');
             await carregarCursos();
             carregarFotosDosEixos().then((fotos) => {
                 fotosDosEixos = fotos;
@@ -780,7 +1035,26 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-filtrar-editados').addEventListener('click', (e) => {
         filtroEditados = !filtroEditados;
         alternarFiltro(e.target, filtroEditados, '✏️ Mostrando os editados', '✏️ Editados à mão');
+        document.getElementById('filtro-editados-quando-area').hidden = !filtroEditados;
+        // com o filtro ligado, os editados mais recentes vêm primeiro
+        if (filtroEditados) ordenacao = { coluna: 'editadoEm', direcao: 'desc' };
+        else if (ordenacao.coluna === 'editadoEm') ordenacao = { coluna: 'nome', direcao: 'asc' };
         renderizarTabela();
+    });
+    document.getElementById('filtro-editados-quando').addEventListener('change', (e) => {
+        filtroEditadosQuando = e.target.value;
+        e.target.closest('.filtro-historico').classList.toggle('filtro-historico--ativo', Boolean(filtroEditadosQuando));
+        renderizarTabela();
+    });
+
+    document.querySelectorAll('.aba-admin').forEach((botao) => {
+        botao.addEventListener('click', () => abrirAba(botao.dataset.aba));
+    });
+    // setas trocam de aba, como nos outros painéis
+    document.querySelector('.abas-admin').addEventListener('keydown', (evento) => {
+        if (!['ArrowLeft', 'ArrowRight'].includes(evento.key)) return;
+        const atual = document.getElementById('aba-catalogo').getAttribute('aria-selected') === 'true' ? 'catalogo' : 'historico';
+        abrirAba(atual === 'catalogo' ? 'historico' : 'catalogo', { focar: true });
     });
 
     document.getElementById('btn-filtrar-sem-matriz').addEventListener('click', (e) => {

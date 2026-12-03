@@ -8,6 +8,9 @@
 //     admin, sistema, propria = foi o próprio autor) e o conteúdo (autorUid,
 //     autorNome, texto, nota, curso, ano, equipe, escritoEm, textoAntes,
 //     notaAntes, perguntaTexto, perguntaAutorNome, respostasApagadas)
+//   registro "apagou_relatos" (functions/relatos.py, tipo relato, sem
+//     instituição): quem fez, quantos e relatosApagados [{ id, subtipo, nome,
+//     texto, pagina, paginaTitulo, resolvido, escritoEm }]
 //   aviso: tipo (avaliacao | duvida), em, unidadeId, unidadeNome, itemId,
 //     nome, texto, nota, curso, ano, respostas, apagada, editada, link
 //   relato (aviso com tipo relato, functions/relatos.py): subtipo (problema
@@ -25,10 +28,11 @@ export const ACOES_COMUNIDADE = {
     apagou_duvida: ['apagou a dúvida', 'negativa'],
     respondeu: ['respondeu', 'positiva'],
     editou_resposta: ['editou a resposta', 'neutra'],
-    apagou_resposta: ['apagou a resposta', 'negativa']
+    apagou_resposta: ['apagou a resposta', 'negativa'],
+    apagou_relatos: ['apagou problemas e sugestões', 'negativa']
 };
 
-export const APAGADOS = ['apagou_comentario', 'apagou_duvida', 'apagou_resposta'];
+export const APAGADOS = ['apagou_comentario', 'apagou_duvida', 'apagou_resposta', 'apagou_relatos'];
 
 const PROPRIA = {
     apagou_comentario: 'apagou o próprio comentário',
@@ -54,6 +58,10 @@ export function detalheDaAcao(registro) {
             const respostas = (registro.respostasApagadas || []).length;
             const junto = respostas ? `e ${respostas === 1 ? 'a resposta dela' : `as ${respostas} respostas dela`}` : '';
             return [de, junto].filter(Boolean).join(', ');
+        }
+        case 'apagou_relatos': {
+            const quantos = Number(registro.quantos) || (registro.relatosApagados || []).length;
+            return quantos === 1 ? '1 relato' : `${quantos} relatos`;
         }
         case 'respondeu':
             return registro.equipe ? 'como Equipe Futuro+' : '';
@@ -94,11 +102,13 @@ export function chavesApagadas(registros) {
 }
 
 // onde a busca procura: nomes, e-mail, instituição, curso e os textos
+// (também os dos relatos apagados: quem mandou, a página e o texto)
 export function textoDeBusca(registro) {
     const respostas = (registro.respostasApagadas || []).map((r) => `${r.autorNome || ''} ${r.texto || ''}`);
+    const relatos = (registro.relatosApagados || []).map((r) => [r.nome, r.paginaTitulo, r.pagina, r.texto].filter(Boolean).join(' '));
     return [
         registro.nome, registro.email, registro.autorNome, registro.unidadeNome, registro.curso,
-        registro.texto, registro.textoAntes, registro.perguntaTexto, registro.perguntaAutorNome, ...respostas
+        registro.texto, registro.textoAntes, registro.perguntaTexto, registro.perguntaAutorNome, ...respostas, ...relatos
     ].filter(Boolean).join(' ');
 }
 

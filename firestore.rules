@@ -196,6 +196,19 @@ service cloud.firestore {
       allow write: if ehAdmin();
     }
 
+    // Histórico do painel Admin · Catálogo de cursos: cada curso editado à
+    // mão (com o antes e o depois), cada importação do CSV e cada capa de
+    // eixo. Mesma regra dos outros históricos: só cresce, com o e-mail e o
+    // uid de quem está logado e a hora do servidor; ninguém edita nem apaga.
+    match /cursos_historico/{registroId} {
+      allow read: if ehAdmin();
+      allow create: if ehAdmin()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.em == request.time;
+      allow update, delete: if false;
+    }
+
     // O histórico do chatbot só é lido/escrito pelo backend (Admin SDK),
     // que ignora estas regras. Bloqueado para qualquer acesso direto do app.
     match /chat_sessions/{sessionId} {

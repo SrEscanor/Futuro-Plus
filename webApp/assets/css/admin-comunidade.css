@@ -433,11 +433,137 @@
     line-height: 1.5;
 }
 
+/* ---- APAGAR PROBLEMAS E SUGESTÕES (filtro dos relatos) ----
+   No build o CSS comum do painel (admin-instituicoes.css) vem depois deste:
+   as regras que mudam .btn repetem as classes para ganhar dele. */
+.com-selecao {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 16px;
+    margin-top: 14px;
+    padding: 10px 14px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-md);
+    background: var(--surface);
+    font-size: 13.5px;
+}
+
+.com-selecao[hidden] {
+    display: none;
+}
+
+.com-selecao-todos {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 700;
+    color: var(--ink);
+    cursor: pointer;
+}
+
+.com-selecao input[type="checkbox"],
+.com-selecionar input[type="checkbox"] {
+    width: 18px;
+    height: 18px;
+    margin: 0;
+    accent-color: var(--blue);
+    cursor: pointer;
+}
+
+.com-selecao-link {
+    padding: 4px 2px;
+    border: 0;
+    background: none;
+    font: inherit;
+    font-weight: 700;
+    color: var(--blue);
+    cursor: pointer;
+}
+
+.com-selecao-link:hover:not(:disabled) {
+    text-decoration: underline;
+}
+
+.com-selecao-link:disabled {
+    color: var(--ink-soft);
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.com-selecao-quantos {
+    color: var(--ink-soft);
+}
+
+.com-selecao .btn.btn-secundario.com-apagar {
+    margin-left: auto;
+    padding: 8px 14px;
+    font-size: 13px;
+    border-color: #fbd5d5;
+    color: #a41c1c;
+}
+
+.com-selecao .btn.btn-secundario.com-apagar:hover:not(:disabled) {
+    background: #fee2e2;
+}
+
+.com-selecao .btn.com-apagar:disabled:not([aria-busy]) {
+    cursor: not-allowed;
+}
+
+.com-selecao-aviso {
+    margin-top: 10px;
+    padding: 10px 14px;
+    border-radius: var(--radius-md);
+    background: #e3f6ec;
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #1d6b48;
+}
+
+.com-selecao-aviso[hidden] {
+    display: none;
+}
+
+/* a caixa de cada relato fica numa coluna a mais, antes do ícone */
+.com-novidade.com-novidade--selecionavel {
+    grid-template-columns: 22px 44px minmax(0, 1fr) auto;
+}
+
+.com-selecionar {
+    display: grid;
+    place-items: center;
+    height: 44px;
+    cursor: pointer;
+}
+
+.com-novidade--selecionada {
+    background: #f7f9ff;
+    box-shadow: inset 0 0 0 2px var(--blue), var(--shadow-card);
+}
+
+.com-novidade--nova.com-novidade--selecionada {
+    box-shadow: inset 4px 0 0 var(--blue), inset 0 0 0 2px var(--blue), var(--shadow-card);
+}
+
 @media (max-width: 640px) {
     .com-novidade {
         grid-template-columns: 38px minmax(0, 1fr);
         gap: 12px;
         padding: 14px;
+    }
+
+    .com-novidade.com-novidade--selecionavel {
+        grid-template-columns: 22px 38px minmax(0, 1fr);
+    }
+
+    .com-selecionar {
+        height: 38px;
+    }
+
+    .com-selecao .btn.btn-secundario.com-apagar {
+        width: 100%;
+        margin-left: 0;
     }
 
     .com-novidade-icone {

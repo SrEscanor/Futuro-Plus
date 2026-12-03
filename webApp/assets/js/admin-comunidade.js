@@ -7,9 +7,11 @@
 //              destaque), com atalho para responder na página da
 //              instituição. O filtro "Problemas e sugestões" lê só os
 //              relatos (mesmo que tenham chegado muitas avaliações depois),
-//              com "Marcar como resolvido" e "Abrir a página". Abre direto
-//              nele com admin-comunidade.html#relatos (link do push e do
-//              sino).
+//              com "Marcar como resolvido" e "Abrir a página", e uma caixa
+//              em cada um para escolher quais apagar ("Apagar
+//              selecionados"; o Histórico guarda quem apagou e uma cópia).
+//              Abre direto nele com admin-comunidade.html#relatos (link do
+//              push e do sino).
 //   Histórico  tudo, inclusive o que foi apagado (com o texto guardado) e
 //              quem apagou, com busca e filtros (Quando, Quem, O que fez e
 //              Instituição). Abre direto com admin-comunidade.html#historico.
@@ -18,7 +20,8 @@
 // Os dados chegam só por comunidade-dados.js (o roteiro de teste troca esse
 // arquivo por uma cópia de mentira).
 import {
-    listarAvisos, listarHistoricoPagina, listarRelatos, marcarAvisosVistos, observarAdmin, resolverRelato, sairDaConta
+    apagarRelatos, listarAvisos, listarHistoricoPagina, listarRelatos, marcarAvisosVistos, observarAdmin, resolverRelato,
+    sairDaConta
 } from './comunidade-dados.js';
 import {
     ACOES_COMUNIDADE, APAGADOS, avisoNovo, chaveDoConteudo, chavesApagadas, corDaAcao, detalheDaAcao, diaDoAviso,
@@ -43,8 +46,15 @@ const estado = {
     relatos: { itens: [], cursor: null, haMais: false, carregando: false, erro: false },
     // relatos com "Marcar como resolvido" ou "Reabrir" a caminho do servidor
     salvando: new Set(),
+    // ids marcados para "Apagar selecionados" (só no filtro dos relatos;
+    // zera ao trocar de filtro ou ler a lista de novo)
+    selecionados: new Set(),
+    apagando: false,
     historico: null
 };
+
+// o servidor apaga até 100 relatos por pedido (functions/relatos.py)
+const APAGAR_POR_VEZ = 100;
 
 const ICONES = {
     problema: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.2M12 17h.01"/></svg>',
@@ -109,8 +119,19 @@ function cartaoDoRelato(aviso) {
         aparelho ? `<span>${ICONES.aparelho}${escapeHtml(aparelho)}</span>` : ''
     ].join('');
 
+    // a caixa para escolher quais apagar, só no filtro Problemas e sugestões
+    const selecionavel = estado.mostrar === 'relatos';
+    const selecionado = selecionavel && estado.selecionados.has(aviso.id);
+    const rotulo = `Selecionar ${problema ? 'o problema' : 'a sugestão'} de ${aviso.nome || 'alguém'} na página ${aviso.paginaTitulo || aviso.pagina || 'do site'}`;
+    const caixa = selecionavel
+        ? `<label class="com-selecionar"><input type="checkbox" data-selecionar="${escapeHtml(aviso.id)}"${selecionado ? ' checked' : ''}${estado.apagando ? ' disabled' : ''} aria-label="${escapeHtml(rotulo)}"></label>`
+        : '';
+    const classes = ['com-novidade', nova && 'com-novidade--nova', resolvido && 'com-novidade--resolvida',
+        selecionavel && 'com-novidade--selecionavel', selecionado && 'com-novidade--selecionada'].filter(Boolean).join(' ');
+
     return `
-        <li class="com-novidade${nova ? ' com-novidade--nova' : ''}${resolvido ? ' com-novidade--resolvida' : ''}">
+        <li class="${classes}">
+            ${caixa}
             <span class="com-novidade-icone com-novidade-icone--${tipo}" aria-hidden="true">${ICONES[tipo]}</span>
             <div class="com-novidade-corpo">
                 <div class="com-novidade-topo">
@@ -194,6 +215,7 @@ function desenharContadores() {
 function desenharNovidades() {
     const lista = el('com-novidades');
     desenharContadores();
+    desenharSelecao();
     const relatos = estado.mostrar === 'relatos';
     // o filtro dos relatos tem a própria lista; os outros filtram as novidades
     const fonte = relatos ? estado.relatos : {
@@ -265,6 +287,7 @@ async function carregarRelatos({ doZero = false } = {}) {
     if (doZero) {
         relatos.itens = [];
         relatos.cursor = null;
+        estado.selecionados = new Set();
     }
     relatos.carregando = true;
     relatos.erro = false;
@@ -308,8 +331,107 @@ async function resolver(id, resolvido) {
     }
 }
 
+// ========================================================
+// Apagar problemas e sugestões (só no filtro deles)
+// ========================================================
+
+// a barra "Selecionar todos · Só os resolvidos · N selecionados · Apagar
+// selecionados", que só aparece no filtro dos relatos e com algum na lista
+function desenharSelecao() {
+    const itens = estado.relatos.itens;
+    const mostrar = estado.mostrar === 'relatos' && itens.length > 0;
+    el('com-selecao').hidden = !mostrar;
+    if (!mostrar) return;
+
+    // o que saiu da lista sai da seleção também
+    const naLista = new Set(itens.map((relato) => relato.id));
+    for (const id of estado.selecionados) {
+        if (!naLista.has(id)) estado.selecionados.delete(id);
+    }
+    const quantos = estado.selecionados.size;
+    const todos = el('com-selecionar-todos');
+    todos.checked = quantos > 0 && quantos === itens.length;
+    todos.indeterminate = quantos > 0 && quantos < itens.length;
+    todos.disabled = estado.apagando;
+    el('com-selecionar-resolvidos').disabled = estado.apagando || !itens.some((relato) => relato.resolvido === true);
+    el('com-selecao-quantos').textContent = quantos === 0 ? 'Nenhum selecionado'
+        : `${quantos} ${quantos === 1 ? 'selecionado' : 'selecionados'}`;
+
+    const apagar = el('com-apagar-selecionados');
+    apagar.disabled = quantos === 0 || estado.apagando;
+    apagar.toggleAttribute('aria-busy', estado.apagando);
+    apagar.textContent = estado.apagando ? 'Apagando…' : `Apagar selecionados${quantos ? ` (${quantos})` : ''}`;
+}
+
+function mostrarAvisoDaSelecao(texto) {
+    const aviso = el('com-selecao-aviso');
+    aviso.textContent = texto;
+    aviso.hidden = !texto;
+}
+
+// marcar ou desmarcar um relato: só o cartão e a barra mudam (desenhar a
+// lista de novo tiraria o foco da caixa)
+function marcar(id, marcado) {
+    if (marcado) estado.selecionados.add(id);
+    else estado.selecionados.delete(id);
+    mostrarAvisoDaSelecao('');
+    el('com-novidades').querySelector(`[data-selecionar="${CSS.escape(id)}"]`)
+        ?.closest('.com-novidade')?.classList.toggle('com-novidade--selecionada', marcado);
+    desenharSelecao();
+}
+
+function selecionar(ids) {
+    estado.selecionados = new Set(ids);
+    mostrarAvisoDaSelecao('');
+    desenharNovidades();
+}
+
+async function apagarSelecionados() {
+    const ids = [...estado.selecionados];
+    if (!ids.length || estado.apagando) return;
+    const pergunta = ids.length === 1
+        ? 'Apagar 1 relato?\n\nEle some do painel, do sino e da contagem, e não dá para desfazer. '
+            + 'No Histórico fica quem apagou e uma cópia dele.'
+        : `Apagar ${ids.length} relatos?\n\nEles somem do painel, do sino e da contagem, e não dá para desfazer. `
+            + 'No Histórico fica quem apagou e uma cópia de cada um.';
+    if (!confirm(pergunta)) return;
+
+    estado.apagando = true;
+    mostrarAvisoDaSelecao('');
+    desenharNovidades();
+    try {
+        let apagados = 0;
+        for (let inicio = 0; inicio < ids.length; inicio += APAGAR_POR_VEZ) {
+            apagados += (await apagarRelatos(ids.slice(inicio, inicio + APAGAR_POR_VEZ))).apagados || 0;
+        }
+        // os que outra pessoa já tinha apagado também somem da lista
+        const sairam = new Set(ids);
+        estado.avisos = estado.avisos.filter((aviso) => !sairam.has(aviso.id));
+        estado.relatos.itens = estado.relatos.itens.filter((relato) => !sairam.has(relato.id));
+        estado.selecionados = new Set();
+        mostrarAvisoDaSelecao(apagados === 1
+            ? '1 relato apagado. O Histórico guarda quem apagou e uma cópia dele.'
+            : `${apagados} relatos apagados. O Histórico guarda quem apagou e uma cópia de cada um.`);
+    } catch (erro) {
+        console.error('Erro ao apagar os relatos:', erro);
+        alert(erro?.message || 'Não deu para apagar agora. Tente de novo.');
+        // com mais de 100 escolhidos, a primeira parte pode ter saído: lê de novo
+        if (ids.length > APAGAR_POR_VEZ) {
+            estado.apagando = false;
+            carregarAvisos({ doZero: true });
+            carregarRelatos({ doZero: true });
+            return;
+        }
+    } finally {
+        estado.apagando = false;
+        desenharNovidades();
+    }
+}
+
 function escolherFiltro(mostrar) {
     estado.mostrar = mostrar;
+    estado.selecionados = new Set();
+    mostrarAvisoDaSelecao('');
     document.querySelectorAll('.com-chip').forEach((chip) => {
         const ativo = chip.dataset.mostrar === mostrar;
         chip.classList.toggle('com-chip--ativo', ativo);
@@ -345,7 +467,33 @@ function quemFez(registro) {
     return `<span class="com-nome">${escapeHtml(registro.nome || 'Conta sem nome')}</span>`;
 }
 
+// "apagou problemas e sugestões": não é de instituição nenhuma, então tem o
+// próprio desenho, com a cópia de cada relato apagado
+function relatosApagados(registro) {
+    const itens = registro.relatosApagados || [];
+    const quantos = Number(registro.quantos) || itens.length;
+    const linhas = itens.map((relato) => {
+        const tipo = relato.subtipo === 'problema' ? 'Problema' : 'Sugestão';
+        const pagina = escapeHtml(relato.paginaTitulo || relato.pagina || 'do site');
+        const de = relato.nome ? `, de ${escapeHtml(relato.nome)}` : '';
+        return `
+            <li><strong>${tipo}</strong> na página ${pagina}${de}${relato.resolvido ? ' (resolvido)' : ''}
+                ${relato.texto ? `“${escapeHtml(relato.texto)}”` : ''}
+                ${relato.escritoEm ? `<small>${escapeHtml(dataHora(relato.escritoEm))}</small>` : ''}</li>`;
+    }).join('');
+    return `
+        <div class="com-apagado">
+            <span class="com-apagado-rotulo">${quantos === 1 ? 'Relato apagado' : `${quantos} relatos apagados`}</span>
+            ${linhas ? `
+            <details class="com-respostas-apagadas">
+                <summary>Ver ${itens.length === 1 ? 'o relato apagado' : `os ${itens.length} relatos apagados`}</summary>
+                <ul>${linhas}</ul>
+            </details>` : ''}
+        </div>`;
+}
+
 function conteudo(registro, apagadoDepois) {
+    if (registro.acao === 'apagou_relatos') return relatosApagados(registro);
     const unidade = linkExterno(linkDaUnidade(registro.unidadeId, registro.tipo === 'comentario' ? 'quem-estudou' : 'duvidas'),
         escapeHtml(registro.unidadeNome || 'Instituição'), 'com-unidade');
     const tag = apagadoDepois ? '<span class="com-apagado-depois">apagado depois</span>' : '';
@@ -553,6 +701,18 @@ function ligarEventos() {
         const botao = evento.target.closest('[data-resolver]');
         if (botao) resolver(botao.dataset.resolver, botao.dataset.valor === 'sim');
     });
+    el('com-novidades').addEventListener('change', (evento) => {
+        const caixa = evento.target.closest('[data-selecionar]');
+        if (caixa) marcar(caixa.dataset.selecionar, caixa.checked);
+    });
+
+    el('com-selecionar-todos').addEventListener('change', (evento) => {
+        selecionar(evento.target.checked ? estado.relatos.itens.map((relato) => relato.id) : []);
+    });
+    el('com-selecionar-resolvidos').addEventListener('click', () => {
+        selecionar(estado.relatos.itens.filter((relato) => relato.resolvido === true).map((relato) => relato.id));
+    });
+    el('com-apagar-selecionados').addEventListener('click', apagarSelecionados);
 
     el('com-marcar-vistos').addEventListener('click', marcarTudoComoVisto);
     el('com-novidades-mais').addEventListener('click', () => (estado.mostrar === 'relatos' ? carregarRelatos() : carregarAvisos()));

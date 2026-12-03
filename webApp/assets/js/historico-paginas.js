@@ -13,8 +13,9 @@ function comDatasEmTexto(registro) {
     const pronto = { ...registro, em: iso(registro.em) };
     if ('escritoEm' in pronto) pronto.escritoEm = iso(pronto.escritoEm);
     if ('resolvidoEm' in pronto) pronto.resolvidoEm = iso(pronto.resolvidoEm);
-    if (Array.isArray(pronto.respostasApagadas)) {
-        pronto.respostasApagadas = pronto.respostasApagadas.map((r) => ({ ...r, escritoEm: iso(r.escritoEm) }));
+    // as cópias do que foi apagado junto (respostas de uma dúvida, relatos)
+    for (const lista of ['respostasApagadas', 'relatosApagados']) {
+        if (Array.isArray(pronto[lista])) pronto[lista] = pronto[lista].map((r) => ({ ...r, escritoEm: iso(r.escritoEm) }));
     }
     return pronto;
 }

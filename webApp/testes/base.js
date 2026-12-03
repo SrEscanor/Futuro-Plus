@@ -71,9 +71,17 @@ const writeBatch = () => { const ops = []; return { set: (ref, d) => ops.push([r
 }
 
 // Carrega um módulo do site trocando os imports do Firebase pelas simulações
-// e rodando na hora o que ele faria no "DOMContentLoaded".
-export async function carregarComSimulacoes(caminhoDoModulo) {
+// e rodando na hora o que ele faria no "DOMContentLoaded". trocas: módulos
+// de dados que também vão para uma cópia de mentira, como
+// { 'cursos-historico.js': '/testes/cursos-historico-simulado.js' }.
+export async function carregarComSimulacoes(caminhoDoModulo, { trocas = {} } = {}) {
     let codigo = await (await fetch(`${caminhoDoModulo}?t=${Date.now()}`)).text();
+    for (const [arquivo, simulado] of Object.entries(trocas)) {
+        const antesDaTroca = codigo;
+        const nome = arquivo.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+        codigo = codigo.replace(new RegExp(`from "/assets/js/${nome}[^"]*"`), `from "${simulado}"`);
+        if (codigo === antesDaTroca) throw new Error(`${caminhoDoModulo} não importa ./${arquivo}`);
+    }
     let trocados = 0;
     const tirar = (padrao) => { codigo = codigo.replace(padrao, () => { trocados += 1; return ''; }); };
 

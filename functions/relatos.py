@@ -2,16 +2,18 @@
 de todas as páginas do site (webApp/assets/js/relatar-problema.js: o item
 no menu e a faixa no fim de cada página).
 
-Quem chama são as funções enviar_relato e resolver_relato (main.py). O que
-fica no Firestore (pelo site ninguém grava, e só admin lê; ver
-firestore.rules):
+Quem chama são as funções enviar_relato, resolver_relato e apagar_relatos
+(main.py). O que fica no Firestore (pelo site ninguém grava, e só admin lê;
+ver firestore.rules):
 
   avisos_admin/relato_{id}
       o relato, com quem mandou, a página exata em que o formulário foi
       aberto (endereço e título) e o aparelho. Aparece no painel Admin ·
       Comunidade (filtro "Problemas e sugestões"), no sino do site de quem é
       admin e no push dos admins. O admin marca como resolvido ou reabre
-      (resolvido, resolvidoPor, resolvidoEm).
+      (resolvido, resolvidoPor, resolvidoEm) e pode apagar os que escolher:
+      aí sai daqui e fica em comunidade_historico um registro
+      "apagou_relatos" com quem apagou e uma cópia de cada um.
   relatos_limite/{uid}
       quantos relatos a conta mandou hoje, para ninguém encher o painel
       (no máximo LIMITE_POR_DIA). Sai junto quando a conta é excluída.
@@ -25,11 +27,14 @@ from firebase_admin import firestore
 import comunidade
 
 AVISOS = comunidade.AVISOS
+HISTORICO = comunidade.HISTORICO
 LIMITES = "relatos_limite"
 TIPOS = ("problema", "sugestao")
 TEXTO_MINIMO = 10
 TEXTO_MAXIMO = 1000
 LIMITE_POR_DIA = 10
+# quantos relatos o "Apagar selecionados" apaga de uma vez
+LIMITE_POR_VEZ = 100
 # o push e o sino levam o admin direto para o filtro dos relatos
 LINK_DO_PAINEL = "admin-comunidade.html#relatos"
 # o limite do dia vira à meia-noite de São Paulo
@@ -189,3 +194,61 @@ def resolver(db, email, corpo, agora=None):
     referencia.set({"resolvido": False, "resolvidoPor": firestore.DELETE_FIELD,
                     "resolvidoEm": firestore.DELETE_FIELD}, merge=True)
     return 200, {"resolvido": False}
+
+
+def _copia_do_relato(id_aviso, dados):
+    """O que fica no Histórico de cada relato apagado (o texto vai cortado)."""
+    copia = {
+        "id": id_aviso,
+        "subtipo": dados.get("subtipo") or "",
+        "nome": dados.get("nome") or "",
+        "texto": comunidade._trecho(dados.get("texto"), 300),
+        "pagina": dados.get("pagina") or "",
+        "paginaTitulo": dados.get("paginaTitulo") or "",
+        "resolvido": dados.get("resolvido") is True,
+    }
+    if isinstance(dados.get("em"), datetime):
+        copia["escritoEm"] = dados["em"]
+    return {chave: valor for chave, valor in copia.items() if valor != ""}
+
+
+def apagar(db, uid, corpo):
+    """Botão "Apagar selecionados" do filtro Problemas e sugestões: (status,
+    resposta). Só apaga o que é relato. No mesmo lote (ou vai tudo, ou nada)
+    grava no histórico da Comunidade quem apagou e uma cópia de cada um, que
+    aparece na aba Histórico do painel."""
+    corpo = corpo if isinstance(corpo, dict) else {}
+    ids = corpo.get("ids")
+    if not isinstance(ids, list) or not 1 <= len(ids) <= LIMITE_POR_VEZ:
+        return 400, {"erro": f"Escolha de 1 a {LIMITE_POR_VEZ} relatos por vez."}
+    if not all(isinstance(id_aviso, str) and re.fullmatch(r"relato_[A-Za-z0-9]{1,40}", id_aviso) for id_aviso in ids):
+        return 400, {"erro": "Pedido inválido."}
+    ids = list(dict.fromkeys(ids))
+
+    retratos = db.get_all([db.collection(AVISOS).document(id_aviso) for id_aviso in ids])
+    relatos = [r for r in retratos if r.exists and (r.to_dict() or {}).get("tipo") == "relato"]
+    if not relatos:
+        return 200, {"apagados": 0}
+
+    quem = comunidade.Contas(db).quem(uid)
+    registro = {chave: valor for chave, valor in {
+        "acao": "apagou_relatos",
+        "tipo": "relato",
+        "em": firestore.SERVER_TIMESTAMP,
+        "uid": quem["uid"],
+        "nome": quem["nome"],
+        "email": quem["email"],
+        "admin": quem["admin"],
+        "sistema": quem["sistema"],
+        "propria": False,
+        "quantos": len(relatos),
+        "relatosApagados": [_copia_do_relato(r.id, r.to_dict() or {}) for r in relatos],
+    }.items() if valor not in (None, "")}
+
+    # até 100 apagados e 1 registro: cabe num lote só (o Firestore aceita 500)
+    lote = db.batch()
+    for retrato in relatos:
+        lote.delete(retrato.reference)
+    lote.set(db.collection(HISTORICO).document(f"relatos-{uuid.uuid4().hex[:20]}"), registro)
+    lote.commit()
+    return 200, {"apagados": len(relatos)}

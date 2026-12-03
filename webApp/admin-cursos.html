@@ -45,6 +45,15 @@
     <main id="admin-app" style="display:none;">
         <div class="container-admin">
 
+            <div class="abas-admin" role="tablist" aria-label="Catálogo e histórico">
+                <button type="button" class="aba-admin aba-admin--ativa" role="tab" id="aba-catalogo" data-aba="catalogo"
+                    aria-selected="true" aria-controls="painel-catalogo">Catálogo</button>
+                <button type="button" class="aba-admin" role="tab" id="aba-historico" data-aba="historico"
+                    aria-selected="false" aria-controls="painel-historico" tabindex="-1">Histórico</button>
+            </div>
+
+            <div id="painel-catalogo" role="tabpanel" aria-labelledby="aba-catalogo">
+
             <!-- ---------- AS TRÊS FONTES DE DADOS DE UM CURSO ----------
                  um quadro por linha, como o de importação do painel de Unidades -->
             <div class="painel-fontes painel-fontes--empilhado">
@@ -175,6 +184,14 @@
                 <div class="acoes-toolbar">
                     <button type="button" id="btn-filtrar-editados" class="btn btn-secundario">✏️ Editados à
                         mão</button>
+                    <label class="filtro-historico" id="filtro-editados-quando-area" hidden><span>Quando</span>
+                        <select id="filtro-editados-quando">
+                            <option value="">Qualquer data</option>
+                            <option value="hoje">Hoje</option>
+                            <option value="7">Últimos 7 dias</option>
+                            <option value="30">Últimos 30 dias</option>
+                            <option value="antigos">Há mais de 30 dias</option>
+                        </select></label>
                 </div>
             </div>
 
@@ -203,6 +220,32 @@
                     </tbody>
                 </table>
             </div>
+
+            </div>
+
+            <!-- ---------- HISTÓRICO: cursos_historico, com filtros ---------- -->
+            <section id="painel-historico" role="tabpanel" aria-labelledby="aba-historico" hidden>
+                <p class="historico-dica">Tudo o que muda neste painel: cada curso editado à mão (com o que estava antes
+                    e o que ficou), cada importação do CSV e cada capa de eixo, com quem fez e quando. Ninguém consegue
+                    apagar ou mudar estes registros.</p>
+                <!-- busca, Quando, Quem, O que fez e Curso: historico-filtros.js -->
+                <div id="historico-filtros"></div>
+                <div class="tabela-container">
+                    <table class="tabela-historico tabela-historico-cursos">
+                        <thead>
+                            <tr>
+                                <th>Quando</th>
+                                <th>Quem</th>
+                                <th>O que fez</th>
+                                <th>Curso e o que mudou</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historico-corpo"></tbody>
+                    </table>
+                </div>
+                <button type="button" id="historico-mais" class="btn btn-secundario historico-mais" hidden>Carregar
+                    mais antigos</button>
+            </section>
 
         </div>
     </main>
