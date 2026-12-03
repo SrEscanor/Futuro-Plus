@@ -313,8 +313,32 @@
 }
 
 /* ---- HISTÓRICO ---- */
+/* a primeira coluna tem a caixa de marcar e a data */
 .com-tabela td:nth-child(1) {
-    width: 130px;
+    width: 160px;
+}
+
+.com-registro-quando {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+}
+
+.com-registro-quando input[type="checkbox"] {
+    flex-shrink: 0;
+    width: 18px;
+    height: 18px;
+    margin: 2px 0 0;
+    accent-color: var(--blue);
+    cursor: pointer;
+}
+
+.com-tabela tr.com-registro--marcado td {
+    background: #f7f9ff;
+}
+
+.com-tabela tr.com-registro--marcado td:first-child {
+    box-shadow: inset 3px 0 0 var(--blue);
 }
 
 .com-tabela td:nth-child(2) {
@@ -523,6 +547,19 @@
 
 .com-selecao-aviso[hidden] {
     display: none;
+}
+
+/* no Histórico a barra fica entre os filtros e a tabela */
+#painel-historico .com-selecao {
+    margin: 0 0 10px;
+}
+
+#painel-historico .com-selecao-aviso {
+    margin: 0 0 10px;
+}
+
+.com-selecao .com-selecao-link.com-limpar-tudo {
+    color: #a41c1c;
 }
 
 /* a caixa de cada relato fica numa coluna a mais, antes do ícone */

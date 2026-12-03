@@ -22,14 +22,21 @@ Dúvida nova também avisa, por push, quem tem certificado conferido daquela
 unidade (ex-aluno verificado) e ativou as notificações no Perfil — são quem
 mais provavelmente sabe responder (ver tokens_dos_formados). Avaliação nova
 avisa só os admins.
+
+O admin também pode limpar o histórico (limpar_historico): apagar os
+registros escolhidos ou todos. No lugar fica um registro dizendo quem
+limpou, quantos eram e de quando a quando.
 """
 import re
+import uuid
 from urllib.parse import quote
 
 from firebase_admin import auth as firebase_auth
 from firebase_admin import firestore
 
 HISTORICO = "comunidade_historico"
+# registros escolhidos por pedido no "Apagar selecionados"
+LIMPAR_POR_VEZ = 500
 AVISOS = "avisos_admin"
 
 
@@ -430,3 +437,59 @@ def processar_duvida(db, evento, enviar_push):
         _passo("contar as respostas no aviso",
                lambda: _atualizar_aviso_se_existir(db, id_aviso, {"respostas": len(_respostas(depois))}))
     return registros
+
+
+# ------------------------------------------------------- limpar o histórico
+
+def _data_do_registro(dados):
+    em = dados.get("em")
+    return em if hasattr(em, "timestamp") else None
+
+
+def limpar_historico(db, uid, corpo):
+    """Botões "Apagar selecionados" e "Limpar todo o histórico" da aba
+    Histórico do painel Admin · Comunidade: (status, resposta). corpo:
+    {"ids": [...]} com os registros escolhidos (até LIMPAR_POR_VEZ) ou
+    {"tudo": true}. Os registros saem de vez; no lugar fica um registro
+    novo dizendo quem limpou, quantos eram e de quando a quando, para a
+    própria limpeza também ficar no histórico."""
+    corpo = corpo if isinstance(corpo, dict) else {}
+    tudo = corpo.get("tudo") is True
+    if tudo:
+        retratos = list(db.collection(HISTORICO).stream())
+    else:
+        ids = corpo.get("ids")
+        if not isinstance(ids, list) or not 1 <= len(ids) <= LIMPAR_POR_VEZ:
+            return 400, {"erro": f"Escolha de 1 a {LIMPAR_POR_VEZ} registros por vez."}
+        if not all(isinstance(id_registro, str) and re.fullmatch(r"[A-Za-z0-9_-]{1,200}", id_registro) for id_registro in ids):
+            return 400, {"erro": "Pedido inválido."}
+        ids = list(dict.fromkeys(ids))
+        retratos = [r for r in db.get_all([db.collection(HISTORICO).document(i) for i in ids]) if r.exists]
+    if not retratos:
+        return 200, {"apagados": 0}
+
+    datas = [data for data in (_data_do_registro(r.to_dict() or {}) for r in retratos) if data]
+    # o Firestore aceita até 500 escritas por lote
+    for inicio in range(0, len(retratos), 400):
+        lote = db.batch()
+        for retrato in retratos[inicio:inicio + 400]:
+            lote.delete(retrato.reference)
+        lote.commit()
+
+    quem = Contas(db).quem(uid)
+    db.collection(HISTORICO).document(f"limpeza-{uuid.uuid4().hex[:20]}").set(_sem_vazios({
+        "acao": "limpou_historico",
+        "tipo": "historico",
+        "em": firestore.SERVER_TIMESTAMP,
+        "uid": quem["uid"],
+        "nome": quem["nome"],
+        "email": quem["email"],
+        "admin": quem["admin"],
+        "sistema": quem["sistema"],
+        "propria": False,
+        "quantos": len(retratos),
+        "tudo": tudo,
+        "de": min(datas) if datas else None,
+        "ate": max(datas) if datas else None,
+    }))
+    return 200, {"apagados": len(retratos)}

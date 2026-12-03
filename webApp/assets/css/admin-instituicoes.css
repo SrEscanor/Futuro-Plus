@@ -2255,11 +2255,11 @@ tbody tr:hover {
 /* ---- Catálogo de cursos: o "Quando" dos editados à mão e o Histórico ---- */
 /* a coluna das mudanças é larga: sem largura própria, o e-mail de quem
    fez quebrava no meio */
-.tabela-historico-cursos th:nth-child(2) {
+.tabela-historico-edicoes th:nth-child(2) {
     width: 200px;
 }
 
-.tabela-historico-cursos th:nth-child(3) {
+.tabela-historico-edicoes th:nth-child(3) {
     width: 22%;
 }
 

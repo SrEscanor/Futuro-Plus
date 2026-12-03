@@ -17,6 +17,10 @@ function comDatasEmTexto(registro) {
     for (const lista of ['respostasApagadas', 'relatosApagados']) {
         if (Array.isArray(pronto[lista])) pronto[lista] = pronto[lista].map((r) => ({ ...r, escritoEm: iso(r.escritoEm) }));
     }
+    // qualquer outra data do registro (o "de" e "até" de uma limpeza, por exemplo)
+    for (const [campo, valor] of Object.entries(pronto)) {
+        if (valor?.toDate) pronto[campo] = iso(valor);
+    }
     return pronto;
 }
 

@@ -984,6 +984,65 @@ def testar_relatos():
 
 
 # --------------------------------------------------------------------------
+# Limpar o histórico da Comunidade
+# --------------------------------------------------------------------------
+
+def testar_limpar_historico():
+    print("limpar o histórico da comunidade")
+    dia = lambda d: datetime(2026, 11, d, 12, 0, tzinfo=timezone.utc)  # noqa: E731
+    docs = {
+        "usuarios/admin1": {"nome": "Ana", "admin": True},
+        "usuarios/aluno1": {"nome": "Marina"},
+        "comunidade_historico/e1-0": {"acao": "comentou", "em": dia(3), "texto": "Gostei."},
+        "comunidade_historico/e2-0": {"acao": "perguntou", "em": dia(10), "texto": "Tem prova?"},
+        "comunidade_historico/e3-0": {"acao": "apagou_comentario", "em": dia(20), "texto": "Spam."},
+        "comunidade_historico/relatos-abc": {"acao": "apagou_relatos", "em": dia(25)},
+    }
+    simulacoes = [
+        mock.patch.object(main.firestore, "client", return_value=Banco(docs)),
+        mock.patch.object(main.firebase_auth, "verify_id_token", side_effect=lambda token: {"uid": token}),
+        mock.patch.object(comunidade.firebase_auth, "get_user", side_effect=lambda uid: SimpleNamespace(email=f"{uid}@exemplo.com")),
+    ]
+    for s in simulacoes:
+        s.start()
+    historico = lambda: sorted(c.split("/")[1] for c in docs if c.startswith("comunidade_historico/"))  # noqa: E731
+    limpezas = lambda: [docs[c] for c in docs if c.startswith("comunidade_historico/limpeza-")]  # noqa: E731
+    try:
+        status, _ = chamar(main.limpar_historico_comunidade, {"ids": ["e1-0"]}, token="aluno1")
+        conferir("quem não é admin não apaga registro", status == 403 and "e1-0" in historico())
+
+        for corpo, motivo in (({}, "pedido sem nada"), ({"ids": []}, "lista vazia"),
+                              ({"ids": [f"x{i}" for i in range(501)]}, "mais de 500 de uma vez"),
+                              ({"ids": ["e1-0", "../usuarios/admin1"]}, "id estranho"),
+                              ({"ids": [7]}, "id que não é texto"), ({"tudo": "sim"}, "tudo que não é sim ou não")):
+            status, resposta = chamar(main.limpar_historico_comunidade, corpo, token="admin1")
+            conferir(f"recusa {motivo}, sem apagar nada", status == 400 and len(historico()) == 4 and resposta.get("erro"),
+                     (status, resposta))
+
+        status, resposta = chamar(main.limpar_historico_comunidade, {"ids": ["e1-0", "e3-0", "e3-0", "nao-existe"]}, token="admin1")
+        conferir("apaga só os escolhidos que existem (o repetido conta uma vez)",
+                 status == 200 and resposta == {"apagados": 2} and "e1-0" not in historico() and "e3-0" not in historico()
+                 and "e2-0" in historico(), (status, resposta, historico()))
+        limpeza = limpezas()[0] if limpezas() else {}
+        conferir("fica um registro de quem limpou, quantos e de quando a quando",
+                 (limpeza.get("acao"), limpeza.get("email"), limpeza.get("admin"), limpeza.get("quantos"), limpeza.get("tudo"),
+                  limpeza.get("de"), limpeza.get("ate")) == ("limpou_historico", "admin1@exemplo.com", True, 2, False, dia(3), dia(20))
+                 and limpeza.get("em") is main.firestore.SERVER_TIMESTAMP, limpeza)
+
+        status, resposta = chamar(main.limpar_historico_comunidade, {"ids": ["nao-existe"]}, token="admin1")
+        conferir("nada para apagar não deixa registro", status == 200 and resposta == {"apagados": 0} and len(limpezas()) == 1)
+
+        status, resposta = chamar(main.limpar_historico_comunidade, {"tudo": True}, token="admin1")
+        conferir("limpar tudo apaga todos, inclusive a limpeza anterior", status == 200 and resposta == {"apagados": 3}
+                 and len(historico()) == 1 and historico()[0].startswith("limpeza-"), (resposta, historico()))
+        conferir("e o registro novo diz que foi tudo", limpezas()[0].get("tudo") is True and limpezas()[0].get("quantos") == 3
+                 and limpezas()[0].get("de") == dia(10) and limpezas()[0].get("ate") == dia(25), limpezas())
+    finally:
+        for s in simulacoes:
+            s.stop()
+
+
+# --------------------------------------------------------------------------
 # Exclusão de conta (30 dias depois do pedido)
 # --------------------------------------------------------------------------
 
@@ -1038,5 +1097,6 @@ if __name__ == "__main__":
     testar_noticias()
     testar_comunidade()
     testar_relatos()
+    testar_limpar_historico()
     testar_exclusao_de_conta()
     print("TUDO CERTO")

@@ -94,6 +94,25 @@ export async function apagarRelatos(ids) {
     return { apagados: saem.length };
 }
 
+// como a função limpar_historico_comunidade: tira os registros ({ ids } ou
+// { tudo: true }) e põe no lugar um registro de quem limpou
+export async function limparHistorico({ ids = null, tudo = false } = {}) {
+    await chamada('gravar');
+    if (!tudo && (!Array.isArray(ids) || !ids.length || ids.length > 500)) throw new Error('Escolha de 1 a 500 registros por vez.');
+    const saem = tudo ? [...estado().historico] : estado().historico.filter((r) => ids.includes(r.id));
+    estado().historico = estado().historico.filter((r) => !saem.includes(r));
+    estado().gravacoes.push(['limpar-historico', tudo ? 'tudo' : saem.map((r) => r.id)]);
+    if (saem.length) {
+        const datas = saem.map((r) => r.em).filter(Boolean).sort();
+        estado().historico.push({
+            id: `limpeza-${Date.now()}`, acao: 'limpou_historico', tipo: 'historico', em: new Date().toISOString(),
+            uid: 'u1', nome: 'Ana', email: estado().email || 'admin@teste', admin: true, sistema: false, propria: false,
+            quantos: saem.length, tudo, de: datas[0] || null, ate: datas.at(-1) || null
+        });
+    }
+    return { apagados: saem.length };
+}
+
 export async function marcarAvisosVistos() {
     await chamada('gravar');
     const agora = new Date().toISOString();

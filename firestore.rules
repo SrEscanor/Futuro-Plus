@@ -209,6 +209,18 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    // Histórico do painel Admin · Unidades: cada unidade cadastrada, editada
+    // à mão (com o antes e o depois) ou excluída, cada importação do CSV e as
+    // ações em lote. Mesma regra do histórico do catálogo de cursos.
+    match /instituicoes_historico/{registroId} {
+      allow read: if ehAdmin();
+      allow create: if ehAdmin()
+        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.em == request.time;
+      allow update, delete: if false;
+    }
+
     // O histórico do chatbot só é lido/escrito pelo backend (Admin SDK),
     // que ignora estas regras. Bloqueado para qualquer acesso direto do app.
     match /chat_sessions/{sessionId} {

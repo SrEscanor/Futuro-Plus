@@ -44,6 +44,15 @@
     <main id="admin-app" style="display:none;">
         <div class="container-admin">
 
+            <div class="abas-admin" role="tablist" aria-label="Unidades e histórico">
+                <button type="button" class="aba-admin aba-admin--ativa" role="tab" id="aba-unidades" data-aba="unidades"
+                    aria-selected="true" aria-controls="painel-unidades">Unidades</button>
+                <button type="button" class="aba-admin" role="tab" id="aba-historico" data-aba="historico"
+                    aria-selected="false" aria-controls="painel-historico" tabindex="-1">Histórico</button>
+            </div>
+
+            <div id="painel-unidades" role="tabpanel" aria-labelledby="aba-unidades">
+
             <!-- ---------- IMPORTAÇÃO DO CSV DE UNIDADES ---------- -->
             <div class="painel-fontes">
                 <section class="fonte-card fonte-card--linha" aria-labelledby="fonte-csv-titulo">
@@ -118,6 +127,17 @@
                     <input type="search" id="busca-unidade" placeholder="Buscar por nome, município ou código...">
                 </div>
                 <div class="acoes-toolbar">
+                    <button type="button" id="btn-filtrar-editados" class="btn btn-secundario">✏️ Editadas à mão</button>
+                    <label class="filtro-historico" id="filtro-editados-quando-area" hidden><span>Quando</span>
+                        <select id="filtro-editados-quando">
+                            <option value="">Qualquer data</option>
+                            <option value="hoje">Hoje</option>
+                            <option value="7">Últimos 7 dias</option>
+                            <option value="30">Últimos 30 dias</option>
+                            <option value="antigos">Há mais de 30 dias</option>
+                        </select></label>
+                </div>
+                <div class="acoes-toolbar">
                     <button type="button" id="btn-extrair-logos" class="btn btn-secundario">🖼 Extrair logos</button>
                     <button type="button" id="btn-buscar-fotos" class="btn btn-secundario" title="Grava o link da foto da fachada de cada unidade, tirada do site do Centro Paula Souza">📷 Buscar fotos no site do CPS</button>
                     <button type="button" id="btn-localizar-unidades" class="btn btn-secundario">📍 Localizar unidades</button>
@@ -164,6 +184,32 @@
                     </tbody>
                 </table>
             </div>
+
+            </div>
+
+            <!-- ---------- HISTÓRICO: instituicoes_historico, com filtros ---------- -->
+            <section id="painel-historico" role="tabpanel" aria-labelledby="aba-historico" hidden>
+                <p class="historico-dica">Tudo o que muda neste painel: cada unidade cadastrada, editada à mão (com o
+                    que estava antes e o que ficou) ou excluída, cada importação do CSV e as ações em lote (tipo, logos,
+                    fotos e mapa), com quem fez e quando. Ninguém consegue apagar ou mudar estes registros.</p>
+                <!-- busca, Quando, Quem, O que fez e Unidade: historico-filtros.js -->
+                <div id="historico-filtros"></div>
+                <div class="tabela-container">
+                    <table class="tabela-historico tabela-historico-edicoes">
+                        <thead>
+                            <tr>
+                                <th>Quando</th>
+                                <th>Quem</th>
+                                <th>O que fez</th>
+                                <th>Unidade e o que mudou</th>
+                            </tr>
+                        </thead>
+                        <tbody id="historico-corpo"></tbody>
+                    </table>
+                </div>
+                <button type="button" id="historico-mais" class="btn btn-secundario historico-mais" hidden>Carregar
+                    mais antigos</button>
+            </section>
         </div>
     </main>
 

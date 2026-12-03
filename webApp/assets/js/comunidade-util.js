@@ -29,10 +29,11 @@ export const ACOES_COMUNIDADE = {
     respondeu: ['respondeu', 'positiva'],
     editou_resposta: ['editou a resposta', 'neutra'],
     apagou_resposta: ['apagou a resposta', 'negativa'],
-    apagou_relatos: ['apagou problemas e sugestões', 'negativa']
+    apagou_relatos: ['apagou problemas e sugestões', 'negativa'],
+    limpou_historico: ['limpou o histórico', 'negativa']
 };
 
-export const APAGADOS = ['apagou_comentario', 'apagou_duvida', 'apagou_resposta', 'apagou_relatos'];
+export const APAGADOS = ['apagou_comentario', 'apagou_duvida', 'apagou_resposta', 'apagou_relatos', 'limpou_historico'];
 
 const PROPRIA = {
     apagou_comentario: 'apagou o próprio comentário',
@@ -62,6 +63,11 @@ export function detalheDaAcao(registro) {
         case 'apagou_relatos': {
             const quantos = Number(registro.quantos) || (registro.relatosApagados || []).length;
             return quantos === 1 ? '1 relato' : `${quantos} relatos`;
+        }
+        case 'limpou_historico': {
+            const quantos = Number(registro.quantos) || 0;
+            const registros = quantos === 1 ? '1 registro' : `${quantos} registros`;
+            return registro.tudo ? `todo o histórico, ${registros}` : registros;
         }
         case 'respondeu':
             return registro.equipe ? 'como Equipe Futuro+' : '';

@@ -11,6 +11,9 @@
 //   - "Centro Paula Souza Unidade Gama": cadastrada como Fatec, mas o nome não
 //     diz o tipo — o tipo não pode ser trocado pelo palpite do arquivo
 //   - Fatec Delta: unidade nova
+//
+// A aba Histórico vem com registros de exemplo (teste.historicoUnidades);
+// o que o painel anota no histórico entra no fim dessa mesma lista.
 import {
     carregarComSimulacoes, enviarArquivo, iniciarTeste, montarPagina
 } from './base.js';
@@ -20,6 +23,8 @@ await montarPagina('/admin-instituicoes.html', 'admin-instituicoes.js');
 
 const TECNICO = 'Cursos Técnicos - Modalidade Presencial';
 const vazio = { nome: '', email: '' };
+const HORA = 60 * 60 * 1000;
+const haTempo = (horas) => new Date(Date.now() - horas * HORA).toISOString();
 
 teste.colecoes.instituicoes = new Map([
     ['001', {
@@ -29,7 +34,8 @@ teste.colecoes.instituicoes = new Map([
         direcao: { geral: { nome: 'Ana Souza', email: 'ana@etec.sp.gov.br' }, administrativa: vazio, academica: vazio },
         redesSociais: [], documentos: [], logotipoZipUrl: '',
         cursos: [{ categoria: TECNICO, nome: 'Administração' }, { categoria: TECNICO, nome: 'Logística' }],
-        camposEditados: ['endereco'], atualizadoPor: 'admin@teste', logotipoUrl: 'https://img.example/alfa.png'
+        camposEditados: ['endereco'], atualizadoPor: 'admin@teste', logotipoUrl: 'https://img.example/alfa.png',
+        editadoEm: haTempo(3)
     }],
     ['002', {
         codigo: '002', nome: 'Etec Beta', tipo: 'Etec', historico: '', cnpj: '', regiao: 'Sorocaba', municipio: 'Sorocaba',
@@ -41,12 +47,41 @@ teste.colecoes.instituicoes = new Map([
         codigo: '300', nome: 'Centro Paula Souza Unidade Gama', tipo: 'Fatec', historico: '', cnpj: '', regiao: 'Santos',
         municipio: 'Santos', endereco: 'Rua Gama, 30', site: '', aniversarioCidade: '', telefone: '', discagemAbreviada: '',
         direcao: { geral: vazio, administrativa: vazio, academica: vazio }, redesSociais: [], documentos: [],
-        logotipoZipUrl: '', cursos: []
+        logotipoZipUrl: '', cursos: [],
+        // editada à mão há 40 dias (filtro "Há mais de 30 dias")
+        camposEditados: ['telefone'], atualizadoPor: 'ana@teste', editadoEm: haTempo(24 * 40)
     }]
 ]);
 
+// aba Histórico (instituicoes_historico): o que já tinha acontecido no painel
+teste.historicoUnidades = [
+    {
+        id: 'hu-a', acao: 'editou', unidadeId: '300', unidadeNome: 'Centro Paula Souza Unidade Gama', email: 'ana@teste', uid: 'u2',
+        em: haTempo(24 * 40), mudancas: [{ campo: 'telefone', antes: '', depois: '(13) 3333-3333' }]
+    },
+    {
+        id: 'hu-b', acao: 'importou', email: 'ana@teste', uid: 'u2', em: haTempo(24 * 6),
+        arquivo: 'unidades-etec.csv · 224 unidade(s) · todas como Etec',
+        detalhe: '1 unidade nova, 3 campos preenchidos, 1 informação substituída',
+        unidades: ['Etec Alfa', 'Etec Beta']
+    },
+    { id: 'hu-c', acao: 'definiu_tipo', tipo: 'Etec', unidades: ['Etec Alfa', 'Etec Beta'], email: 'ana@teste', uid: 'u2', em: haTempo(30) },
+    { id: 'hu-d', acao: 'localizou', detalhe: '2 com precisão, 1 só pela cidade', email: 'admin@teste', uid: 'u1', em: haTempo(26) },
+    {
+        id: 'hu-e', acao: 'editou', unidadeId: '001', unidadeNome: 'Etec Alfa', email: 'admin@teste', uid: 'u1', em: haTempo(3),
+        mudancas: [
+            { campo: 'endereco', antes: 'Rua Velha, 1', depois: 'Rua Antiga, 10' },
+            { campo: 'site', antes: '', depois: 'https://alfa.example' },
+            { campo: 'direcao', antes: 'geral: Ana Lima (ana@etec.sp.gov.br)', depois: 'geral: Ana Souza (ana@etec.sp.gov.br)' }
+        ]
+    },
+    { id: 'hu-f', acao: 'excluiu', unidadeId: '099', unidadeNome: 'Etec de Teste', codigo: '099', email: 'admin@teste', uid: 'u1', em: haTempo(1) }
+];
+
 window.confirm = () => true;
-await carregarComSimulacoes('/assets/js/admin-instituicoes.js');
+await carregarComSimulacoes('/assets/js/admin-instituicoes.js', {
+    trocas: { 'unidades-historico.js': '/testes/unidades-historico-simulado.js' }
+});
 
 // CSV no formato de 17 colunas da exportação de unidades do CPS.
 teste.enviarCsv = async () => {

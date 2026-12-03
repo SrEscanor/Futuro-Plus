@@ -10,6 +10,25 @@ import { casarFotos, listarUnidadesDoCps } from './fotos-cps.js';
 import {
     collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch
 } from 'firebase/firestore';
+import { listarHistoricoUnidades, registrarNoHistorico } from './unidades-historico.js';
+import { contar, listaDeMudancas, listaRecolhida, mudancasEntre } from './historico-edicoes.js';
+import { campoAcao, campoQuem, historicoComFiltros, periodo } from './historico-filtros.js';
+import { dataHora, haQuantoTempo } from './noticias-proprias-util.js';
+
+// Painel Admin · Unidades, em duas abas:
+//
+//   Unidades   a importação do CSV, as ações em lote e a tabela das
+//              unidades. Unidade editada à mão mostra quem editou e quando,
+//              e o filtro "Editados à mão" escolhe também o período.
+//   Histórico  tudo o que muda por aqui (instituicoes_historico, ver
+//              unidades-historico.js), com busca e filtros (Quando, Quem, O
+//              que fez e Unidade). Abre direto com admin-instituicoes.html#historico.
+//              Registros:
+//                criou / excluiu   unidadeId, unidadeNome, codigo
+//                editou            unidadeId, unidadeNome, mudancas [{ campo, antes, depois }]
+//                importou          arquivo, detalhe, unidades (nomes das que mudaram)
+//                definiu_tipo      tipo, unidades
+//                extraiu_logos / buscou_fotos / localizou   detalhe
 
 const INSTITUICOES_COLLECTION = 'instituicoes';
 
@@ -296,6 +315,27 @@ function gravarLocalizacao(id, unidade, localizacao) {
 }
 
 let filtroSemLocalizacao = false;
+let filtroEditados = false;
+// período do filtro dos editados à mão: '', 'hoje', '7', '30' ou 'antigos'
+let filtroEditadosQuando = '';
+
+const DIA = 24 * 60 * 60 * 1000;
+
+// Quando a unidade foi editada à mão pela última vez. Unidade editada antes
+// de "editadoEm" existir usa a última gravação feita no painel.
+function editadoEm(unidade) {
+    return unidade.editadoEm || unidade.atualizadoEm || '';
+}
+
+// O período do filtro "Editados à mão": as opções dos históricos (hoje, 7 e
+// 30 dias) e "há mais de 30 dias"
+function editadaNoPeriodo(unidade) {
+    if (!filtroEditadosQuando) return true;
+    const tempo = new Date(editadoEm(unidade) || 0).getTime() || 0;
+    if (filtroEditadosQuando === 'antigos') return tempo < Date.now() - 30 * DIA;
+    const [inicio] = periodo({ quando: filtroEditadosQuando });
+    return inicio === null || tempo >= inicio;
+}
 
 // Ordem usada quando a coluna "Mapa" é clicada: localizadas primeiro (crescente).
 const RANK_LOCALIZACAO = { ok: 0, so_cidade: 1, nao_encontrada: 2, nao_localizada: 3 };
@@ -306,7 +346,9 @@ const EXTRATORES_ORDENACAO = {
     municipio: (e) => e.municipio || '',
     regiao: (e) => e.regiao || '',
     cursos: (e) => (e.cursos || []).length,
-    mapa: (e) => RANK_LOCALIZACAO[situacaoLocalizacao(e)]
+    mapa: (e) => RANK_LOCALIZACAO[situacaoLocalizacao(e)],
+    // sem coluna própria: é a ordem enquanto o filtro "Editados à mão" está ligado
+    editadoEm: (e) => new Date(editadoEm(e) || 0).getTime() || 0
 };
 
 let ordenacao = { coluna: 'nome', direcao: 'asc' };
@@ -367,6 +409,7 @@ function unidadesVisiveis() {
 
     return instituicoesCache
         .filter((e) => !filtroSemLocalizacao || situacaoLocalizacao(e) !== 'ok')
+        .filter((e) => !filtroEditados || ((e.camposEditados || []).length && editadaNoPeriodo(e)))
         .filter((e) => !filtro
             || (e.nome || '').toLowerCase().includes(filtro)
             || (e.municipio || '').toLowerCase().includes(filtro)
@@ -421,6 +464,15 @@ const ROTULO_CAMPO = {
     cursos: 'cursos oferecidos'
 };
 
+// "✏️ editado à mão por ana@... em 02/12/2026 15h30: endereço, telefone"
+function seloDeEditada(unidade) {
+    const campos = unidade.camposEditados || [];
+    if (!campos.length) return '';
+    const quem = unidade.atualizadoPor ? ` por ${escapeHtml(unidade.atualizadoPor)}` : '';
+    const quando = editadoEm(unidade) ? ` em ${escapeHtml(dataHora(editadoEm(unidade)))}` : '';
+    return `<div class="pendencia pendencia--manual">✏️ editado à mão${quem}${quando}: ${escapeHtml(campos.map((x) => ROTULO_CAMPO[x] || x).join(', '))}</div>`;
+}
+
 function renderizarTabela() {
     const corpo = document.getElementById('tabela-instituicoes-corpo');
 
@@ -451,7 +503,7 @@ function renderizarTabela() {
                     <span>
                         ${e.tipo ? `<span class="tag-tipo">${escapeHtml(e.tipo)}</span>` : ''}
                         ${escapeHtml(e.nome)}
-                        ${(e.camposEditados || []).length ? `<div class="pendencia pendencia--manual" title="${escapeHtml(e.atualizadoEm ? new Date(e.atualizadoEm).toLocaleString('pt-BR') : '')}">✏️ editado à mão por ${escapeHtml(e.atualizadoPor || '—')}: ${escapeHtml(e.camposEditados.map((x) => ROTULO_CAMPO[x] || x).join(', '))}</div>` : ''}
+                        ${seloDeEditada(e)}
                     </span>
                 </div>
             </td>
@@ -536,6 +588,27 @@ async function carregarInstituicoes() {
     renderizarTabela();
 }
 
+// Grava no histórico sem travar nada: a mudança em si já foi salva
+function anotar(registro) {
+    registrarNoHistorico(registro).catch((erro) => console.warn('A mudança foi salva, mas não entrou no histórico:', erro));
+}
+
+// O que vai para o histórico: os campos de controle ficam de fora, e a
+// localização entra só quando as coordenadas foram coladas à mão
+const FORA_DO_HISTORICO = ['atualizadoEm', 'atualizadoPor', 'camposEditados', 'editadoManualmente', 'editadoEm', 'localizacao'];
+const coordenadasEmTexto = (local) => (local && Number.isFinite(local.lat) && Number.isFinite(local.lng)
+    ? `${local.lat}, ${local.lng}` : '');
+
+function mudancasDaUnidade(antes, dados) {
+    const mudancas = mudancasEntre(antes, dados, { fora: FORA_DO_HISTORICO });
+    if (dados.localizacao) {
+        const de = coordenadasEmTexto(antes.localizacao);
+        const para = coordenadasEmTexto(dados.localizacao);
+        if (de !== para) mudancas.push({ campo: 'localizacao', antes: de, depois: para });
+    }
+    return mudancas;
+}
+
 async function salvarInstituicao(event) {
     event.preventDefault();
 
@@ -595,6 +668,8 @@ async function salvarInstituicao(event) {
     dados.camposEditados = [...new Set([...(existente?.camposEditados || []), ...mexidos])];
     dados.editadoManualmente = dados.camposEditados.length > 0;
     dados.atualizadoPor = auth.currentUser?.email || '';
+    // a data do "editado à mão" só anda quando algum campo mudou de verdade
+    if (mexidos.length) dados.editadoEm = dados.atualizadoEm;
 
     const textoCoordenadas = document.getElementById('f-coordenadas').value.trim();
     const coordenadas = lerCoordenadas(textoCoordenadas);
@@ -618,10 +693,17 @@ async function salvarInstituicao(event) {
         localizarDepois = true;
     }
 
+    const mudancas = existente ? mudancasDaUnidade(existente, dados) : [];
     try {
         // merge:true preserva campos que não estão neste formulário (ex:
         // logotipoZipUrl, vindo da importação do CSV) em vez de apagá-los.
         await setDoc(doc(db, INSTITUICOES_COLLECTION, id), dados, { merge: true });
+        // a unidade já está salva: se o histórico falhar, fica só o aviso no console
+        if (!existente) {
+            anotar({ acao: 'criou', unidadeId: id, unidadeNome: dados.nome, codigo: dados.codigo });
+        } else if (mudancas.length) {
+            anotar({ acao: 'editou', unidadeId: id, unidadeNome: dados.nome || existente.nome || id, mudancas });
+        }
         fecharFormulario();
         await carregarInstituicoes();
 
@@ -704,6 +786,14 @@ async function localizarUnidadesPendentes() {
 
     botao.disabled = false;
     const precisas = pendentes.length - soCidade.length - naoEncontradas.length;
+    anotar({
+        acao: 'localizou',
+        detalhe: [
+            `${precisas} com precisão`,
+            soCidade.length ? `${soCidade.length} só pela cidade` : '',
+            naoEncontradas.length ? contar(naoEncontradas.length, 'não encontrada', 'não encontradas') : ''
+        ].filter(Boolean).join(', ')
+    });
     let resumo = `Concluído: ${precisas} localizadas com precisão`;
     if (soCidade.length) resumo += ` · ${soCidade.length} só pelo centro da cidade (≈): ${soCidade.join(', ')}`;
     if (naoEncontradas.length) resumo += ` · ${naoEncontradas.length} não encontradas: ${naoEncontradas.join(', ')}`;
@@ -796,6 +886,7 @@ async function aplicarTipoEmLote() {
             });
             await batch.commit();
         }
+        anotar({ acao: 'definiu_tipo', tipo, unidades: unidades.map((e) => e.nome || e.id).slice(0, 300) });
         fecharModalTipo();
         if (alvo === 'marcadas') selecionadas.clear();
         await carregarInstituicoes();
@@ -815,6 +906,7 @@ async function excluirInstituicao(id) {
     if (!confirm(`Excluir a unidade "${instituicao ? instituicao.nome : id}"? Essa ação não pode ser desfeita.`)) return;
     try {
         await deleteDoc(doc(db, INSTITUICOES_COLLECTION, id));
+        anotar({ acao: 'excluiu', unidadeId: id, unidadeNome: instituicao?.nome || id, codigo: instituicao?.codigo || '' });
         await carregarInstituicoes();
     } catch (err) {
         console.error('Erro ao excluir unidade:', err);
@@ -934,6 +1026,13 @@ async function extrairLogosPendentes() {
     pendentes.forEach((instituicao, i) => filas[i % CONCORRENCIA].push(instituicao));
     await Promise.all(filas.map(processarFila));
 
+    const atualizadas = pendentes.length - falhas;
+    if (atualizadas) {
+        anotar({
+            acao: 'extraiu_logos',
+            detalhe: contar(atualizadas, 'logo atualizada', 'logos atualizadas') + (falhas ? `, ${contar(falhas, 'falhou', 'falharam')}` : '')
+        });
+    }
     status.textContent = `Extração concluída: ${pendentes.length - falhas} logos atualizadas, ${falhas} falharam.`;
 }
 
@@ -964,6 +1063,9 @@ async function buscarFotosDoCps() {
             const unidade = instituicoesCache.find((u) => u.id === id);
             if (unidade) Object.assign(unidade, { foto, paginaCps });
         });
+        if (mudancas.length) {
+            anotar({ acao: 'buscou_fotos', detalhe: contar(mudancas.length, 'unidade atualizada', 'unidades atualizadas') });
+        }
         const comFoto = instituicoesCache.filter((u) => u.foto?.url).length;
         const partes = [
             mudancas.length ? `${mudancas.length} unidades atualizadas` : 'Nada mudou desde a última busca',
@@ -1092,9 +1194,10 @@ async function importarCsvDeUnidades(arquivo) {
 
         const plano = planejarImportacao(itens, existentes);
         mostrarStatusDaImportacao('Arquivo lido. Revise na janela o que vai mudar...');
+        const descricao = `${arquivo.name} · ${instituicoes.length} unidade(s)`
+            + (tipoForcado ? ` · todas como ${tipoForcado}` : '');
         const manter = await revisarImportacao(plano, {
-            descricao: `${arquivo.name} · ${instituicoes.length} unidade(s)`
-                + (tipoForcado ? ` · todas como ${tipoForcado}` : ''),
+            descricao,
             rotulos: { ...ROTULO_CAMPO, logotipoZipUrl: 'pacote do logotipo' },
             termos: { novos: 'unidade(s) nova(s)', iguais: 'unidade(s) igual(is)' }
         });
@@ -1104,10 +1207,24 @@ async function importarCsvDeUnidades(arquivo) {
         }
 
         mostrarStatusDaImportacao('Gravando...');
-        await gravarEmLotes(escritasDoPlano(plano, manter, existentes));
+        const escritas = escritasDoPlano(plano, manter, existentes);
+        const gravadas = await gravarEmLotes(escritas);
         await carregarInstituicoes();
 
         const substituidas = plano.substituir.length - manter.size;
+        if (gravadas) {
+            anotar({
+                acao: 'importou',
+                arquivo: descricao.slice(0, 200),
+                detalhe: [
+                    contar(plano.novos.length, 'unidade nova', 'unidades novas'),
+                    contar(plano.preencher.length, 'campo preenchido', 'campos preenchidos'),
+                    contar(substituidas, 'informação substituída', 'informações substituídas')
+                ].join(', '),
+                unidades: [...escritas.entries()].filter(([, dados]) => Object.keys(dados).length)
+                    .map(([id, dados]) => existentes.get(id)?.nome || dados.nome || id).slice(0, 300)
+            });
+        }
         mostrarStatusDaImportacao(
             `Importação concluída: ${plano.novos.length} unidade(s) nova(s), `
             + `${plano.preencher.length} campo(s) preenchido(s), ${substituidas} informação(ões) substituída(s)`
@@ -1120,6 +1237,131 @@ async function importarCsvDeUnidades(arquivo) {
         console.error('Erro ao importar CSV:', err);
         mostrarStatusDaImportacao('Erro ao importar o CSV: ' + err.message, 'erro');
     }
+}
+
+// ========================================================
+// Histórico (instituicoes_historico)
+// ========================================================
+
+// [texto, cor] de cada ação (as cores são as dos outros históricos)
+const ACOES_UNIDADES = {
+    criou: ['cadastrou a unidade', 'positiva'],
+    editou: ['editou a unidade', 'neutra'],
+    excluiu: ['excluiu a unidade', 'negativa'],
+    importou: ['importou o CSV', 'positiva'],
+    definiu_tipo: ['definiu o tipo', 'neutra'],
+    extraiu_logos: ['extraiu os logos', 'positiva'],
+    buscou_fotos: ['buscou as fotos no site do CPS', 'positiva'],
+    localizou: ['localizou no mapa', 'positiva']
+};
+
+const ROTULO_NO_HISTORICO = { ...ROTULO_CAMPO, historico: 'histórico da unidade', localizacao: 'localização no mapa' };
+// campos que guardam um endereço: o histórico diz só se foi colocado, trocado ou tirado
+const CAMPOS_DE_ENDERECO = { site: 'o', logotipoUrl: 'o' };
+
+const nomeDaUnidade = (registro) => escapeHtml(registro.unidadeNome || registro.unidadeId || 'Unidade');
+const codigoDaUnidade = (registro) => (registro.codigo ? ` <small class="historico-detalhe">código ${escapeHtml(registro.codigo)}</small>` : '');
+const linkDaUnidade = (registro) => `<a class="historico-curso" href="instituicao.html?u=${encodeURIComponent(registro.unidadeId || '')}"
+    target="_blank" rel="noopener">${nomeDaUnidade(registro)}</a>`;
+
+function conteudoDoRegistro(registro) {
+    switch (registro.acao) {
+        case 'criou':
+            return linkDaUnidade(registro) + codigoDaUnidade(registro);
+        case 'editou':
+            return linkDaUnidade(registro) + listaDeMudancas(registro.mudancas, { rotulos: ROTULO_NO_HISTORICO, enderecos: CAMPOS_DE_ENDERECO });
+        case 'excluiu':
+            // a página dela não existe mais: fica só o nome
+            return `<strong>${nomeDaUnidade(registro)}</strong>${codigoDaUnidade(registro)}`;
+        case 'importou':
+            return `<span class="historico-arquivo">${escapeHtml(registro.arquivo || 'Arquivo CSV')}</span>`
+                + listaRecolhida(registro.unidades, { um: 'Ver a unidade que mudou', varios: (quantas) => `Ver as ${quantas} unidades que mudaram` });
+        case 'definiu_tipo':
+            return `Tipo <strong>${escapeHtml(registro.tipo || '')}</strong>`
+                + listaRecolhida(registro.unidades, { um: 'Ver a unidade', varios: (quantas) => `Ver as ${quantas} unidades` });
+        default:
+            // extraiu_logos, buscou_fotos e localizou: o resumo
+            return registro.detalhe ? escapeHtml(registro.detalhe) : '';
+    }
+}
+
+function linhaDoHistorico(registro) {
+    const [texto, cor] = ACOES_UNIDADES[registro.acao] || [registro.acao || 'fez algo', 'neutra'];
+    let detalhe = '';
+    if (registro.acao === 'editou') detalhe = contar((registro.mudancas || []).length, 'campo', 'campos');
+    if (registro.acao === 'importou') detalhe = registro.detalhe || '';
+    if (registro.acao === 'definiu_tipo') detalhe = contar((registro.unidades || []).length, 'unidade', 'unidades');
+    return `
+        <tr>
+            <td class="historico-quando"><strong>${escapeHtml(dataHora(registro.em))}</strong><small>${escapeHtml(haQuantoTempo(registro.em))}</small></td>
+            <td class="historico-quem">${escapeHtml(registro.email || 'sem e-mail')}</td>
+            <td><span class="historico-acao historico-acao--${cor}">${escapeHtml(texto)}</span>${detalhe
+                ? ` <small class="historico-detalhe">${escapeHtml(detalhe)}</small>` : ''}</td>
+            <td class="historico-conteudo">${conteudoDoRegistro(registro)}</td>
+        </tr>`;
+}
+
+function desenharHistorico(registros, { filtrando, carregando, erro }) {
+    const vazio = (texto) => `<tr><td colspan="4" class="tabela-vazia">${texto}</td></tr>`;
+    let html;
+    if (carregando) html = vazio('Carregando histórico...');
+    else if (erro) html = vazio('Não foi possível carregar o histórico agora.');
+    else if (registros.length) html = registros.map(linhaDoHistorico).join('');
+    else {
+        html = vazio(filtrando ? 'Nenhum registro com esses filtros.'
+            : 'Nada registrado ainda. O histórico começa na próxima unidade cadastrada, editada, excluída ou importada neste painel.');
+    }
+    document.getElementById('historico-corpo').innerHTML = html;
+}
+
+// onde a busca procura: unidade, código, e-mail, tipo, arquivo e os textos que mudaram
+function textoDeBusca(registro) {
+    return [
+        registro.unidadeNome, registro.codigo, registro.email, registro.tipo, registro.arquivo, registro.detalhe,
+        ...(registro.unidades || []),
+        ...(registro.mudancas || []).flatMap((m) => [ROTULO_NO_HISTORICO[m.campo] || m.campo, m.antes, m.depois])
+    ].filter(Boolean).join(' ');
+}
+
+let historicoDoPainel = null;
+function carregarHistorico() {
+    historicoDoPainel ||= historicoComFiltros({
+        barra: document.getElementById('historico-filtros'),
+        botaoMais: document.getElementById('historico-mais'),
+        buscarPagina: (cursor) => listarHistoricoUnidades({ depois: cursor }),
+        desenhar: desenharHistorico,
+        busca: { dica: 'Unidade, campo, texto ou e-mail…', texto: textoDeBusca },
+        campos: [
+            campoQuem(),
+            campoAcao(ACOES_UNIDADES),
+            {
+                // pelo nome: assim a importação e o tipo em lote que mexeram na unidade também aparecem
+                chave: 'unidade',
+                rotulo: 'Unidade',
+                todos: 'Todas',
+                opcoes: (registros) => [...new Set(registros.map((r) => r.unidadeNome).filter(Boolean))]
+                    .sort((a, b) => a.localeCompare(b, 'pt-BR')).map((nome) => [nome, nome]),
+                testar: (registro, valor) => registro.unidadeNome === valor || (registro.unidades || []).includes(valor)
+            }
+        ]
+    });
+    historicoDoPainel.recarregar();
+}
+
+function abrirAba(aba, { focar = false } = {}) {
+    const abas = ['unidades', 'historico'];
+    if (!abas.includes(aba)) return;
+    for (const nome of abas) {
+        const botao = document.getElementById(`aba-${nome}`);
+        const ativa = nome === aba;
+        botao.classList.toggle('aba-admin--ativa', ativa);
+        botao.setAttribute('aria-selected', String(ativa));
+        botao.tabIndex = ativa ? 0 : -1;
+        document.getElementById(`painel-${nome}`).hidden = !ativa;
+        if (ativa && focar) botao.focus();
+    }
+    history.replaceState(null, '', aba === 'historico' ? '#historico' : location.pathname + location.search);
+    if (aba === 'historico') carregarHistorico();
 }
 
 // ========================================================
@@ -1146,6 +1388,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
             document.getElementById('admin-email').textContent = user.email || '';
             document.getElementById('admin-app').style.display = 'block';
+            if (location.hash === '#historico') abrirAba('historico');
             await carregarInstituicoes();
         } catch (err) {
             console.error('Erro ao verificar acesso de administrador:', err);
@@ -1164,6 +1407,34 @@ document.addEventListener('DOMContentLoaded', () => {
     document.getElementById('btn-cancelar-form').addEventListener('click', fecharFormulario);
     document.getElementById('form-instituicao').addEventListener('submit', salvarInstituicao);
     document.getElementById('busca-unidade').addEventListener('input', renderizarTabela);
+
+    document.getElementById('btn-filtrar-editados').addEventListener('click', (e) => {
+        filtroEditados = !filtroEditados;
+        const botao = e.currentTarget;
+        botao.classList.toggle('btn-primario', filtroEditados);
+        botao.classList.toggle('btn-secundario', !filtroEditados);
+        botao.textContent = filtroEditados ? '✏️ Mostrando as editadas' : '✏️ Editadas à mão';
+        document.getElementById('filtro-editados-quando-area').hidden = !filtroEditados;
+        // com o filtro ligado, as editadas mais recentes vêm primeiro
+        if (filtroEditados) ordenacao = { coluna: 'editadoEm', direcao: 'desc' };
+        else if (ordenacao.coluna === 'editadoEm') ordenacao = { coluna: 'nome', direcao: 'asc' };
+        renderizarTabela();
+    });
+    document.getElementById('filtro-editados-quando').addEventListener('change', (e) => {
+        filtroEditadosQuando = e.target.value;
+        e.target.closest('.filtro-historico').classList.toggle('filtro-historico--ativo', Boolean(filtroEditadosQuando));
+        renderizarTabela();
+    });
+
+    document.querySelectorAll('.aba-admin').forEach((botao) => {
+        botao.addEventListener('click', () => abrirAba(botao.dataset.aba));
+    });
+    // setas trocam de aba, como nos outros painéis
+    document.querySelector('.abas-admin').addEventListener('keydown', (evento) => {
+        if (!['ArrowLeft', 'ArrowRight'].includes(evento.key)) return;
+        const atual = document.getElementById('aba-unidades').getAttribute('aria-selected') === 'true' ? 'unidades' : 'historico';
+        abrirAba(atual === 'unidades' ? 'historico' : 'unidades', { focar: true });
+    });
     document.querySelectorAll('.th-ordenavel').forEach((th) => {
         th.addEventListener('click', () => {
             const coluna = th.dataset.coluna;

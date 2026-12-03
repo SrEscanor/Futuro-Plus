@@ -15,6 +15,7 @@ import {
     receberPdfDaMatriz as receberPdfNosCartoes
 } from './admin-matriz.js';
 import { listarHistoricoCursos, registrarNoHistorico } from './cursos-historico.js';
+import { contar, listaDeMudancas, listaRecolhida, mudancasEntre } from './historico-edicoes.js';
 import { campoAcao, campoQuem, historicoComFiltros, periodo } from './historico-filtros.js';
 import { dataHora, haQuantoTempo } from './noticias-proprias-util.js';
 
@@ -310,9 +311,6 @@ function seloDeEditado(curso) {
     const quando = editadoEm(curso) ? ` em ${escapeHtml(dataHora(editadoEm(curso)))}` : '';
     return `<div class="pendencia pendencia--manual">✏️ editado à mão${quem}${quando}: ${escapeHtml(campos.map((x) => ROTULO_CAMPO[x] || x).join(', '))}</div>`;
 }
-
-// "1 curso novo" / "3 cursos novos"
-const contar = (quantos, um, varios) => `${quantos} ${quantos === 1 ? um : varios}`;
 
 // O que o arquivo deixa em branco (a duração de várias especializações, por
 // exemplo) nunca apaga o que já estava preenchido; o resto passa pela janela
@@ -702,22 +700,10 @@ function mudouAMatriz(antes, campo, valor, listaDoSiga) {
 // demais; entram só como "matriz curricular mudou") ficam de fora
 const FORA_DO_HISTORICO = ['atualizadoEm', 'atualizadoPor', 'camposEditados', 'editadoManualmente', 'editadoEm',
     'matrizes', 'matrizFatec', 'matrizesEtec'];
-const LIMITE_NO_HISTORICO = 500;
-
-function valorNoHistorico(valor) {
-    if (typeof valor === 'boolean') return valor ? 'sim' : 'não';
-    if (valorVazio(valor)) return '';
-    if (Array.isArray(valor)) return valor.join(', ').slice(0, LIMITE_NO_HISTORICO);
-    return String(valor).slice(0, LIMITE_NO_HISTORICO);
-}
 
 // O que mudou no "Salvar curso", campo a campo: [{ campo, antes, depois }]
 function mudancasDoCurso(antes, dados, matrizMudou) {
-    const mudancas = Object.entries(dados)
-        .filter(([campo]) => !FORA_DO_HISTORICO.includes(campo))
-        .filter(([campo, novo]) => !(valorVazio(novo) && valorVazio(antes[campo]))
-            && JSON.stringify(novo) !== JSON.stringify(antes[campo]))
-        .map(([campo, novo]) => ({ campo, antes: valorNoHistorico(antes[campo]), depois: valorNoHistorico(novo) }));
+    const mudancas = mudancasEntre(antes, dados, { fora: FORA_DO_HISTORICO });
     if (matrizMudou) mudancas.push({ campo: 'matriz', antes: '', depois: '' });
     return mudancas;
 }
@@ -813,42 +799,17 @@ const ROTULO_NO_HISTORICO = { ...ROTULO_CAMPO, imagemUrl: 'capa do curso', matri
 // trocado ou tirado (com o final certo: "capa" é "a", "plano" é "o")
 const CAMPOS_DE_ENDERECO = { imagemUrl: 'a', planoCursoUrl: 'o' };
 
-function trechoDoHistorico(texto, limite = 180) {
-    const limpo = String(texto ?? '').replace(/\s+/g, ' ').trim();
-    return limpo.length <= limite ? limpo : `${limpo.slice(0, limite - 1).trimEnd()}…`;
-}
-
-function mudancaHtml({ campo, antes, depois }) {
-    const rotulo = `<strong>${escapeHtml(ROTULO_NO_HISTORICO[campo] || campo)}</strong>`;
-    if (campo === 'matriz') return `<li>${rotulo} mudou</li>`;
-    if (CAMPOS_DE_ENDERECO[campo]) {
-        const fim = CAMPOS_DE_ENDERECO[campo];
-        let acao = `trocad${fim}`;
-        if (!antes) acao = `colocad${fim}`;
-        else if (!depois) acao = `tirad${fim}`;
-        const abrir = /^https:\/\//i.test(depois || '')
-            ? ` <a href="${escapeHtml(depois)}" target="_blank" rel="noopener">abrir</a>` : '';
-        return `<li>${rotulo}: ${acao}${abrir}</li>`;
-    }
-    const valor = (texto, classe) => `<span class="${classe}">${texto ? `“${escapeHtml(trechoDoHistorico(texto))}”` : 'vazio'}</span>`;
-    return `<li>${rotulo}: ${valor(antes, 'mudanca-antes')} → ${valor(depois, 'mudanca-depois')}</li>`;
-}
-
 function conteudoDoRegistro(registro) {
     switch (registro.acao) {
         case 'editou': {
             const curso = `<a class="historico-curso" href="curso.html?c=${encodeURIComponent(registro.cursoId || '')}" target="_blank"
                 rel="noopener">${escapeHtml(registro.cursoNome || registro.cursoId || 'Curso')}</a>`;
-            const mudancas = registro.mudancas || [];
-            return curso + (mudancas.length ? `<ul class="historico-mudancas">${mudancas.map(mudancaHtml).join('')}</ul>` : '');
+            return curso + listaDeMudancas(registro.mudancas, { rotulos: ROTULO_NO_HISTORICO, enderecos: CAMPOS_DE_ENDERECO });
         }
         case 'importou': {
-            const cursos = registro.cursos || [];
-            const lista = cursos.length ? `
-                <details class="historico-cursos-importados">
-                    <summary>${cursos.length === 1 ? 'Ver o curso que mudou' : `Ver os ${cursos.length} cursos que mudaram`}</summary>
-                    <p>${escapeHtml(cursos.join(', '))}</p>
-                </details>` : '';
+            const lista = listaRecolhida(registro.cursos, {
+                um: 'Ver o curso que mudou', varios: (quantos) => `Ver os ${quantos} cursos que mudaram`
+            });
             return `<span class="historico-arquivo">${escapeHtml(registro.arquivo || 'Arquivo CSV')}</span>${lista}`;
         }
         case 'enviou_capa':

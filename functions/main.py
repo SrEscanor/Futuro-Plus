@@ -604,6 +604,33 @@ def apagar_relatos(req: https_fn.Request) -> https_fn.Response:
         return _resposta_json(500, {"erro": "Não deu para apagar agora. Tente de novo em alguns minutos."})
 
 
+@https_fn.on_request(
+    cors=options.CorsOptions(cors_origins="*", cors_methods=["get", "post"]),
+    region=options.SupportedRegion.SOUTHAMERICA_EAST1,
+    max_instances=2,
+    memory=options.MemoryOption.MB_256,
+    timeout_sec=120,
+)
+def limpar_historico_comunidade(req: https_fn.Request) -> https_fn.Response:
+    """Botões "Apagar selecionados" e "Limpar todo o histórico" da aba
+    Histórico do painel Admin · Comunidade. Só admin; no lugar dos
+    registros apagados fica um dizendo quem limpou e quantos eram
+    (comunidade.limpar_historico)."""
+    if req.method == "OPTIONS":
+        return https_fn.Response(status=204)
+
+    try:
+        db = firestore.client()
+        uid, erro = _exigir_admin(req, db)
+        if erro:
+            return erro
+        status, dados = comunidade.limpar_historico(db, uid, req.get_json(silent=True) or {})
+        return _resposta_json(status, dados)
+    except Exception as erro:
+        print(f"Erro ao limpar o histórico da comunidade: {erro}")
+        return _resposta_json(500, {"erro": "Não deu para apagar agora. Tente de novo em alguns minutos."})
+
+
 def _exigir_admin(req, db):
     """Devolve (uid, None) quando quem chama é administrador, ou (None,
     resposta de erro) para devolver na hora."""
