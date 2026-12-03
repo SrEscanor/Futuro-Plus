@@ -1,0 +1,1 @@
+import"./firebase-config-BstgCuOT.js";import{c as r,l as a}from"./legal-comum-CXyh_36u.js";import{T as o}from"./conteudo-legal-padrao-BqhUlQtQ.js";import{a as m}from"./vlibras-B4p27Asl.js";r("termos-de-uso",o);a();m();

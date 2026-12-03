@@ -14,10 +14,15 @@ import {
     collection, doc, getDoc, getDocs, serverTimestamp, writeBatch
 } from 'firebase/firestore';
 import { listarNoticiasPublicadas } from './noticias-dados.js';
-import { paginaDoHistorico } from './historico-paginas.js';
+import { avisarQueOHistoricoMudou, paginaDoHistorico } from './historico-paginas.js';
 
 const COLECAO = 'notificacoes';
 const HISTORICO = 'notificacoes_historico';
+// cada registro novo avisa a aba Histórico que ela precisa ler de novo
+const novoRegistro = () => {
+    avisarQueOHistoricoMudou();
+    return doc(collection(db, HISTORICO));
+};
 const NOTICIAS = 'noticias';
 
 const lerDocs = (snap) => snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -87,7 +92,7 @@ export async function salvarNotificacao(id, dados, historico) {
     const lote = writeBatch(db);
     // criadoPor: o uid de quem criou (a nova ganha o de quem está logado)
     lote.set(doc(db, COLECAO, id), { ...dados, criadoPor: dados.criadoPor || usuario.uid });
-    lote.set(doc(collection(db, HISTORICO)), registroDoHistorico(usuario, id, dados.titulo, historico));
+    lote.set(novoRegistro(), registroDoHistorico(usuario, id, dados.titulo, historico));
     await lote.commit();
 }
 
@@ -95,7 +100,7 @@ export async function excluirNotificacao(notificacao) {
     const usuario = usuarioLogado();
     const lote = writeBatch(db);
     lote.delete(doc(db, COLECAO, notificacao.id));
-    lote.set(doc(collection(db, HISTORICO)), registroDoHistorico(usuario, notificacao.id, notificacao.titulo, { acao: 'excluiu' }));
+    lote.set(novoRegistro(), registroDoHistorico(usuario, notificacao.id, notificacao.titulo, { acao: 'excluiu' }));
     await lote.commit();
 }
 

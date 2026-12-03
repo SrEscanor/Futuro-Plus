@@ -36,7 +36,7 @@ import {
     limit, orderBy, query, runTransaction, serverTimestamp, where, writeBatch
 } from 'firebase/firestore';
 import { INSTITUICOES, imagemSegura, linkSeguro, oQueFoiEditado } from './noticias-util.js';
-import { paginaDoHistorico } from './historico-paginas.js';
+import { avisarQueOHistoricoMudou, paginaDoHistorico } from './historico-paginas.js';
 import {
     DOC_DESTAQUES, DOC_FIXADAS, estaNoSite, itensDasFixadas, itensDosDestaques, mudarListaDeDestaques,
     mudarListaDeFixadas
@@ -104,7 +104,11 @@ function registroDoHistorico(usuario, noticia, acao, detalhe = '') {
     };
 }
 
-const novoRegistro = () => doc(collection(db, HISTORICO));
+// cada registro novo avisa a aba Histórico que ela precisa ler de novo
+const novoRegistro = () => {
+    avisarQueOHistoricoMudou();
+    return doc(collection(db, HISTORICO));
+};
 
 // Cada notícia mexe em três documentos (a fila, a cópia do site e o registro
 // do histórico) e um lote aceita 500 gravações.
@@ -396,6 +400,8 @@ export async function buscarNoticiasAgora() {
     }
     const dados = await resposta.json().catch(() => ({}));
     if (!resposta.ok) throw new Error(dados.erro || `O servidor respondeu com erro ${resposta.status}.`);
+    // o servidor registrou a busca ou a limpeza no histórico
+    avisarQueOHistoricoMudou();
     return dados;
 }
 
@@ -430,6 +436,8 @@ export async function apagarRecusadas() {
     }
     const dados = await resposta.json().catch(() => ({}));
     if (!resposta.ok) throw new Error(dados.erro || `O servidor respondeu com erro ${resposta.status}.`);
+    // o servidor registrou a busca ou a limpeza no histórico
+    avisarQueOHistoricoMudou();
     return dados;
 }
 

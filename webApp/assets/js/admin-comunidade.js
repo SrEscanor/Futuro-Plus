@@ -15,15 +15,15 @@
 //   Histórico  tudo, inclusive o que foi apagado (com o texto guardado) e
 //              quem apagou, com busca e filtros (Quando, Quem, O que fez e
 //              Instituição). Abre direto com admin-comunidade.html#historico.
-//              O admin marca registros para apagar ou limpa tudo; no lugar
-//              fica um registro de quem limpou e quantos eram.
+//              Ninguém apaga nem muda registro: cada um sai sozinho depois
+//              de um ano (functions/historicos.py).
 //
 // Quem grava é o servidor (functions/comunidade.py e functions/relatos.py).
 // Os dados chegam só por comunidade-dados.js (o roteiro de teste troca esse
 // arquivo por uma cópia de mentira).
 import {
-    apagarRelatos, limparHistorico, listarAvisos, listarHistoricoPagina, listarRelatos, marcarAvisosVistos, observarAdmin,
-    resolverRelato, sairDaConta
+    apagarRelatos, listarAvisos, listarHistoricoPagina, listarRelatos, marcarAvisosVistos, observarAdmin, resolverRelato,
+    sairDaConta
 } from './comunidade-dados.js';
 import {
     ACOES_COMUNIDADE, APAGADOS, avisoNovo, chaveDoConteudo, chavesApagadas, corDaAcao, detalheDaAcao, diaDoAviso,
@@ -52,18 +52,11 @@ const estado = {
     // zera ao trocar de filtro ou ler a lista de novo)
     selecionados: new Set(),
     apagando: false,
-    historico: null,
-    // aba Histórico: os registros na tela agora (depois dos filtros), os
-    // marcados para "Apagar selecionados" e se uma limpeza está a caminho
-    historicoMostrados: [],
-    historicoSelecionados: new Set(),
-    limpandoHistorico: false
+    historico: null
 };
 
 // o servidor apaga até 100 relatos por pedido (functions/relatos.py)
 const APAGAR_POR_VEZ = 100;
-// e até 500 registros do histórico (functions/comunidade.py)
-const LIMPAR_POR_VEZ = 500;
 
 const ICONES = {
     problema: '<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.3 3.9 2.6 17.2A2 2 0 0 0 4.3 20h15.4a2 2 0 0 0 1.7-2.8L13.7 3.9a2 2 0 0 0-3.4 0z"/><path d="M12 9v4.2M12 17h.01"/></svg>',
@@ -502,6 +495,8 @@ function relatosApagados(registro) {
 }
 
 // "limpou o histórico": quantos registros saíram e de quando a quando eram
+// (o botão de limpar existiu por pouco tempo; os registros dele continuam
+// aparecendo direito)
 function limpezaDoHistorico(registro) {
     const quantos = Number(registro.quantos) || 0;
     let rotulo = quantos === 1 ? '1 registro apagado' : `${quantos} registros apagados`;
@@ -584,12 +579,9 @@ function linhaDoHistorico(registro, apagados) {
     const detalhe = detalheDaAcao(registro);
     const comNota = registro.acao === 'comentou' ? ` ${estrelas(registro.nota)}` : '';
     const apagadoDepois = !APAGADOS.includes(registro.acao) && apagados.has(chaveDoConteudo(registro));
-    const marcado = estado.historicoSelecionados.has(registro.id);
-    const caixa = `<input type="checkbox" data-registro="${escapeHtml(registro.id)}"${marcado ? ' checked' : ''}${
-        estado.limpandoHistorico ? ' disabled' : ''} aria-label="Selecionar o registro de ${escapeHtml(dataHora(registro.em))}">`;
     return `
-        <tr${marcado ? ' class="com-registro--marcado"' : ''}>
-            <td class="historico-quando"><div class="com-registro-quando">${caixa}<span><strong>${escapeHtml(dataHora(registro.em))}</strong><small>${escapeHtml(haQuantoTempo(registro.em))}</small></span></div></td>
+        <tr>
+            <td class="historico-quando"><strong>${escapeHtml(dataHora(registro.em))}</strong><small>${escapeHtml(haQuantoTempo(registro.em))}</small></td>
             <td class="historico-quem">${quemFez(registro)}</td>
             <td><span class="historico-acao historico-acao--${corDaAcao(registro)}">${escapeHtml(textoDaAcao(registro))}</span>${comNota}${detalhe
                 ? ` <small class="historico-detalhe">${escapeHtml(detalhe)}</small>` : ''}</td>
@@ -606,101 +598,9 @@ function desenharHistorico(registros, { filtrando, carregando, erro }) {
     else if (registros.length) html = registros.map((r) => linhaDoHistorico(r, apagados)).join('');
     else html = vazio(filtrando ? 'Nenhum registro com esses filtros.'
         : 'Nada registrado ainda. O histórico começa no próximo comentário, nota ou dúvida das instituições.');
-    estado.historicoMostrados = carregando || erro ? [] : registros;
     el('historico-corpo').innerHTML = html;
-    desenharSelecaoDoHistorico();
 }
 
-// a barra "Selecionar todos os mostrados · N selecionados · Apagar
-// selecionados · Limpar todo o histórico", que aparece com algum registro
-// carregado. Só dá para marcar o que está na tela: o que um filtro esconde
-// sai da seleção, para nunca apagar sem ver.
-function desenharSelecaoDoHistorico() {
-    const mostrados = estado.historicoMostrados;
-    const carregados = estado.historico?.registros?.length || 0;
-    el('historico-selecao').hidden = carregados === 0;
-    const naTela = new Set(mostrados.map((registro) => registro.id));
-    for (const id of estado.historicoSelecionados) {
-        if (!naTela.has(id)) estado.historicoSelecionados.delete(id);
-    }
-    const quantos = estado.historicoSelecionados.size;
-    const todos = el('historico-selecionar-todos');
-    todos.checked = quantos > 0 && quantos === mostrados.length;
-    todos.indeterminate = quantos > 0 && quantos < mostrados.length;
-    todos.disabled = estado.limpandoHistorico || !mostrados.length;
-    el('historico-selecao-quantos').textContent = quantos === 0 ? 'Nenhum selecionado'
-        : `${quantos} ${quantos === 1 ? 'selecionado' : 'selecionados'}`;
-    const apagar = el('historico-apagar-selecionados');
-    apagar.disabled = quantos === 0 || estado.limpandoHistorico;
-    apagar.toggleAttribute('aria-busy', estado.limpandoHistorico);
-    apagar.textContent = estado.limpandoHistorico ? 'Apagando…' : `Apagar selecionados${quantos ? ` (${quantos})` : ''}`;
-    el('historico-limpar-tudo').disabled = estado.limpandoHistorico;
-}
-
-function avisoDoHistorico(texto) {
-    const aviso = el('historico-selecao-aviso');
-    aviso.textContent = texto;
-    aviso.hidden = !texto;
-}
-
-// marcar ou desmarcar: só a linha e a barra mudam (desenhar a tabela de novo
-// tiraria o foco da caixa)
-function marcarRegistros(ids, marcado) {
-    for (const id of ids) {
-        if (marcado) estado.historicoSelecionados.add(id);
-        else estado.historicoSelecionados.delete(id);
-        const caixa = el('historico-corpo').querySelector(`[data-registro="${CSS.escape(id)}"]`);
-        if (caixa) caixa.checked = marcado;
-        caixa?.closest('tr')?.classList.toggle('com-registro--marcado', marcado);
-    }
-    avisoDoHistorico('');
-    desenharSelecaoDoHistorico();
-}
-
-// "Apagar selecionados" ou, com tudo, "Limpar todo o histórico"
-async function apagarDoHistorico({ tudo = false } = {}) {
-    const ids = [...estado.historicoSelecionados];
-    if (estado.limpandoHistorico || (!tudo && !ids.length)) return;
-    let pergunta;
-    if (tudo) {
-        pergunta = 'Limpar todo o histórico da Comunidade?\n\nTodos os registros somem de vez, inclusive as cópias do '
-            + 'que foi apagado nos comentários, dúvidas e relatos, e não dá para desfazer. Fica só um registro dizendo '
-            + 'quem limpou e quantos eram.';
-    } else if (ids.length === 1) {
-        pergunta = 'Apagar 1 registro do histórico?\n\nEle some de vez e não dá para desfazer. Fica um registro dizendo '
-            + 'quem apagou.';
-    } else {
-        pergunta = `Apagar ${ids.length} registros do histórico?\n\nEles somem de vez e não dá para desfazer. Fica um `
-            + 'registro dizendo quem apagou e quantos eram.';
-    }
-    if (!confirm(pergunta)) return;
-
-    estado.limpandoHistorico = true;
-    avisoDoHistorico('');
-    desenharSelecaoDoHistorico();
-    el('historico-corpo').querySelectorAll('[data-registro]').forEach((caixa) => { caixa.disabled = true; });
-    try {
-        let apagados = 0;
-        if (tudo) {
-            apagados = (await limparHistorico({ tudo: true })).apagados || 0;
-        } else {
-            for (let inicio = 0; inicio < ids.length; inicio += LIMPAR_POR_VEZ) {
-                apagados += (await limparHistorico({ ids: ids.slice(inicio, inicio + LIMPAR_POR_VEZ) })).apagados || 0;
-            }
-        }
-        estado.historicoSelecionados = new Set();
-        avisoDoHistorico(apagados === 1
-            ? '1 registro apagado. No lugar ficou um registro de quem apagou.'
-            : `${apagados} registros apagados. No lugar ficou um registro de quem apagou e quantos eram.`);
-    } catch (erro) {
-        console.error('Erro ao apagar registros do histórico:', erro);
-        alert(erro?.message || 'Não deu para apagar agora. Tente de novo.');
-    } finally {
-        estado.limpandoHistorico = false;
-        // lê de novo: some o que saiu e aparece o registro da limpeza
-        estado.historico.recarregar();
-    }
-}
 
 const maiuscula = (texto) => texto.charAt(0).toUpperCase() + texto.slice(1);
 
@@ -746,7 +646,7 @@ function carregarHistorico() {
         busca: { dica: 'Nome, instituição, curso ou texto…', texto: textoDeBusca },
         campos: CAMPOS
     });
-    estado.historico.recarregar();
+    estado.historico.abrir();
 }
 
 // ========================================================
@@ -837,22 +737,6 @@ function ligarEventos() {
         selecionar(estado.relatos.itens.filter((relato) => relato.resolvido === true).map((relato) => relato.id));
     });
     el('com-apagar-selecionados').addEventListener('click', apagarSelecionados);
-
-    // aba Histórico: marcar registros, apagar os marcados ou limpar tudo
-    el('historico-corpo').addEventListener('change', (evento) => {
-        const caixa = evento.target.closest('[data-registro]');
-        if (caixa) marcarRegistros([caixa.dataset.registro], caixa.checked);
-    });
-    el('historico-selecionar-todos').addEventListener('change', (evento) => {
-        const todos = estado.historicoMostrados.map((registro) => registro.id);
-        if (evento.target.checked) marcarRegistros(todos, true);
-        else marcarRegistros([...estado.historicoSelecionados], false);
-    });
-    el('historico-apagar-selecionados').addEventListener('click', () => apagarDoHistorico());
-    el('historico-limpar-tudo').addEventListener('click', () => apagarDoHistorico({ tudo: true }));
-
-    el('com-marcar-vistos').addEventListener('click', marcarTudoComoVisto);
-    el('com-novidades-mais').addEventListener('click', () => (estado.mostrar === 'relatos' ? carregarRelatos() : carregarAvisos()));
 }
 
 ligarEventos();

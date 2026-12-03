@@ -1,28 +1,41 @@
 // Barra de filtros dos históricos do painel admin (Notificações, Notícias,
-// Notícias próprias e Comunidade): busca, Quando, Quem, O que fez e o que
-// mais o painel pedir (a Comunidade tem Instituição).
+// Notícias próprias, Comunidade, Termos, Catálogo de cursos e Unidades):
+// busca, Quando, Quem, O que fez e o que mais o painel pedir (a Comunidade
+// tem Instituição), e a tabela dividida em páginas de POR_PAGINA_NA_TELA.
 //
-// Os registros chegam do Firestore uma página por vez (100), do mais novo
-// para o mais antigo. O filtro roda aqui, no navegador, sobre o que já
-// chegou; quando sobra pouca coisa e ainda existem registros mais antigos, a
-// barra busca mais páginas sozinha (no máximo 5 a cada mudança) antes de
-// mostrar o resultado. Assim não precisa de índice novo no Firestore.
+// Os registros chegam do Firestore uma leva por vez (100), do mais novo para
+// o mais antigo. O filtro roda aqui, no navegador, sobre o que já chegou;
+// quando sobra pouca coisa e ainda existem registros mais antigos, a barra
+// busca mais levas sozinha (no máximo 5 a cada mudança) antes de mostrar o
+// resultado. Assim não precisa de índice novo no Firestore. A última página
+// da paginação busca a próxima leva quando ainda há mais no banco.
+//
+// Cada leitura no Firestore é cobrada, então a aba só lê do banco na
+// primeira vez que abre: voltar para ela mostra o que já foi lido. Lê de
+// novo no botão "Atualizar" ou quando o próprio painel gravou algo no
+// histórico (os módulos de dados avisam com avisarQueOHistoricoMudou, em
+// historico-paginas.js).
 //
 // Uso:
 //   const historico = historicoComFiltros({
 //       barra,                 // elemento vazio onde a barra é desenhada
-//       botaoMais,             // botão "Carregar mais antigos" (fica escondido sem mais páginas)
+//       botaoMais,             // o antigo "Carregar mais antigos": a paginação entra no lugar dele
 //       buscarPagina,          // async (cursor) => { registros, cursor, haMais }; cursor null = a primeira
-//       desenhar,              // (registros filtrados, { filtrando, carregando, erro }) => desenha a tabela
+//       desenhar,              // (registros da página, { filtrando, carregando, erro }) => desenha a tabela
 //       busca: { dica, texto: (registro) => 'onde procurar' },
 //       campos: [{ chave, rotulo, todos, opcoes: (registros) => [[valor, texto]], testar: (registro, valor) => bool }]
 //   });
-//   historico.recarregar();   // ao abrir a aba
-//   historico.escolherFiltros({ acao: 'limpou' });   // abre já filtrado (antes do recarregar)
+//   historico.abrir();        // ao abrir a aba (só lê do banco se precisar)
+//   historico.recarregar();   // lê de novo de qualquer jeito
+//   historico.escolherFiltros({ acao: 'limpou' });   // abre já filtrado (antes do abrir)
 // Cada registro precisa de "em" (data em ISO, ou Date).
+import { renderizarPaginacao } from './paginacao.js';
 
-const POR_PAGINA_MINIMO = 30;  // menos que isso com filtro: busca mais páginas
+const POR_PAGINA_MINIMO = 30;  // menos que isso com filtro: busca mais levas
 const PAGINAS_SOZINHA = 5;
+const POR_PAGINA_NA_TELA = 25;
+// o mesmo nome em historico-paginas.js (avisarQueOHistoricoMudou)
+const EVENTO_MUDOU = 'futuroplus-historico-mudou';
 const DIA = 24 * 60 * 60 * 1000;
 
 const QUANDO = [
@@ -121,6 +134,7 @@ function opcoesHtml(opcoes, atual, todos) {
 export function historicoComFiltros({ barra, botaoMais, buscarPagina, desenhar, busca, campos = [] }) {
     const estado = {
         registros: [], cursor: null, haMais: false, carregando: false, erro: false, pedido: 0,
+        pagina: 1, lidoEm: null, desatualizado: false,
         valores: { busca: '', quando: '', de: '', ate: '', ...Object.fromEntries(campos.map((c) => [c.chave, ''])) }
     };
 
@@ -139,12 +153,26 @@ export function historicoComFiltros({ barra, botaoMais, buscarPagina, desenhar, 
         <div class="filtros-historico-resumo">
             <span data-resumo aria-live="polite"></span>
             <button type="button" class="filtros-historico-limpar" data-limpar hidden>Limpar filtros</button>
+            <span class="filtros-historico-lido" data-lido></span>
+            <button type="button" class="filtros-historico-atualizar" data-atualizar>Atualizar</button>
         </div>`;
+
+    // a paginação fica embaixo da tabela, no lugar do antigo "Carregar mais antigos"
+    const paginas = document.createElement('nav');
+    paginas.className = 'paginacao historico-paginacao';
+    paginas.setAttribute('aria-label', 'Páginas do histórico');
+    if (botaoMais) {
+        botaoMais.before(paginas);
+        botaoMais.hidden = true;
+    } else {
+        barra.after(paginas);
+    }
 
     const campo = (chave) => barra.querySelector(`[data-filtro="${chave}"]`);
     const filtrando = () => Object.entries(estado.valores)
         .some(([chave, valor]) => valor && !(['de', 'ate'].includes(chave) && estado.valores.quando !== 'datas'));
     const filtrados = () => filtrarRegistros(estado.registros, estado.valores, { campos, busca });
+    const paginasConhecidas = (lista) => Math.max(1, Math.ceil(lista.length / POR_PAGINA_NA_TELA));
 
     function desenharOpcoes() {
         for (const c of campos) campo(c.chave).innerHTML = opcoesHtml(c.opcoes(estado.registros), estado.valores[c.chave], c.todos);
@@ -177,12 +205,26 @@ export function historicoComFiltros({ barra, botaoMais, buscarPagina, desenhar, 
         const texto = textoDoResumo(lista.length);
         barra.querySelector('[data-resumo]').innerHTML = texto ? `<strong>${escapeHtml(texto)}</strong>` : '';
         barra.querySelector('[data-limpar]').hidden = !filtrando();
-        if (botaoMais) {
-            botaoMais.hidden = !estado.haMais;
-            botaoMais.disabled = estado.carregando;
-            botaoMais.textContent = estado.carregando ? 'Carregando...' : 'Carregar mais antigos';
-        }
-        desenhar(lista, { filtrando: filtrando(), carregando: estado.carregando && !estado.registros.length, erro: estado.erro && !estado.registros.length });
+
+        const lido = estado.lidoEm;
+        barra.querySelector('[data-lido]').textContent = lido
+            ? `lido às ${String(lido.getHours()).padStart(2, '0')}h${String(lido.getMinutes()).padStart(2, '0')}` : '';
+        const atualizarBotao = barra.querySelector('[data-atualizar]');
+        atualizarBotao.disabled = estado.carregando;
+        atualizarBotao.textContent = estado.carregando ? 'Lendo…' : 'Atualizar';
+
+        // páginas: as que já chegaram, mais uma quando ainda há registros no banco
+        const conhecidas = paginasConhecidas(lista);
+        const total = conhecidas + (estado.haMais && !estado.erro ? 1 : 0);
+        estado.pagina = Math.min(Math.max(1, estado.pagina), total);
+        const inicio = (estado.pagina - 1) * POR_PAGINA_NA_TELA;
+        renderizarPaginacao([paginas], estado.pagina, estado.registros.length ? total : 1, irParaPagina);
+
+        desenhar(lista.slice(inicio, inicio + POR_PAGINA_NA_TELA), {
+            filtrando: filtrando(),
+            carregando: estado.carregando && !estado.registros.length,
+            erro: estado.erro && !estado.registros.length
+        });
         return lista;
     }
 
@@ -214,7 +256,7 @@ export function historicoComFiltros({ barra, botaoMais, buscarPagina, desenhar, 
     // com filtro e pouco resultado, procura nos mais antigos sozinha
     async function completar() {
         const [inicio] = periodo(estado.valores);
-        for (let paginas = 0; paginas < PAGINAS_SOZINHA; paginas += 1) {
+        for (let levas = 0; levas < PAGINAS_SOZINHA; levas += 1) {
             if (!filtrando() || !estado.haMais || estado.carregando) return;
             if (filtrados().length >= POR_PAGINA_MINIMO) return;
             const maisAntigo = estado.registros.at(-1);
@@ -224,15 +266,48 @@ export function historicoComFiltros({ barra, botaoMais, buscarPagina, desenhar, 
         }
     }
 
+    // A página pedida pode ainda não ter chegado do banco (a última da
+    // paginação, quando há mais registros): busca mais levas até ela ter o
+    // que mostrar, ou até o banco acabar.
+    async function irParaPagina(numero) {
+        if (estado.carregando) return;
+        estado.pagina = numero;
+        const falta = () => filtrados().length <= (numero - 1) * POR_PAGINA_NA_TELA;
+        for (let levas = 0; levas < PAGINAS_SOZINHA && estado.haMais && falta(); levas += 1) {
+            if (!(await carregarPagina())) break;
+        }
+        if (falta()) estado.pagina = paginasConhecidas(filtrados());
+        atualizar();
+        barra.querySelector('.filtros-historico-resumo').scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+
     let espera = null;
     function aoMudarFiltro(evento) {
         const chave = evento.target.dataset.filtro;
         if (!chave) return;
         estado.valores[chave] = evento.target.value;
+        estado.pagina = 1;
         // digitação: espera a pessoa parar para procurar nos mais antigos
         clearTimeout(espera);
         atualizar();
         espera = setTimeout(completar, chave === 'busca' ? 400 : 0);
+    }
+
+    async function recarregar() {
+        estado.pedido += 1;
+        estado.registros = [];
+        estado.cursor = null;
+        estado.haMais = false;
+        estado.erro = false;
+        estado.carregando = false;
+        estado.pagina = 1;
+        estado.desatualizado = false;
+        const deuCerto = await carregarPagina();
+        if (deuCerto) {
+            estado.lidoEm = new Date();
+            atualizar();
+            await completar();
+        }
     }
 
     barra.addEventListener('input', aoMudarFiltro);
@@ -240,12 +315,13 @@ export function historicoComFiltros({ barra, botaoMais, buscarPagina, desenhar, 
     barra.querySelector('[data-limpar]').addEventListener('click', () => {
         Object.keys(estado.valores).forEach((chave) => { estado.valores[chave] = ''; });
         barra.querySelectorAll('[data-filtro]').forEach((elemento) => { elemento.value = ''; });
+        estado.pagina = 1;
         desenharOpcoes();
         atualizar();
     });
-    botaoMais?.addEventListener('click', async () => {
-        if (!estado.carregando && estado.haMais) await carregarPagina();
-    });
+    barra.querySelector('[data-atualizar]').addEventListener('click', () => recarregar());
+    // o painel gravou algo no histórico: a próxima abertura da aba lê de novo
+    window.addEventListener(EVENTO_MUDOU, () => { estado.desatualizado = true; });
 
     desenharOpcoes();
 
@@ -258,18 +334,21 @@ export function historicoComFiltros({ barra, botaoMais, buscarPagina, desenhar, 
             barra.querySelectorAll('[data-filtro]').forEach((elemento) => {
                 elemento.value = estado.valores[elemento.dataset.filtro] ?? '';
             });
+            estado.pagina = 1;
             atualizar();
         },
-        // lê de novo a primeira página (ao abrir a aba), mantendo os filtros
-        async recarregar() {
-            estado.pedido += 1;
-            estado.registros = [];
-            estado.cursor = null;
-            estado.haMais = false;
-            estado.erro = false;
-            estado.carregando = false;
-            if (await carregarPagina()) await completar();
+        // ao abrir a aba: só lê do banco na primeira vez, depois de
+        // "Atualizar" ou quando o painel gravou algo; senão mostra o que já
+        // foi lido, sem gastar leitura
+        async abrir() {
+            if (estado.lidoEm && !estado.desatualizado && !estado.erro) {
+                atualizar();
+                return;
+            }
+            await recarregar();
         },
+        // lê de novo a primeira leva, mantendo os filtros
+        recarregar,
         filtrados,
         get registros() { return estado.registros; }
     };

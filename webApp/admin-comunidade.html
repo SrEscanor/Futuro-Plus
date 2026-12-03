@@ -90,24 +90,10 @@
             <!-- ---------- HISTÓRICO: comunidade_historico, com filtros ---------- -->
             <div id="painel-historico" role="tabpanel" aria-labelledby="aba-historico" hidden>
                 <p class="historico-dica">Tudo o que acontece nos comentários, notas e dúvidas das instituições, e
-                    quem apagou problemas e sugestões, inclusive o que foi apagado: o texto fica guardado aqui. Só
-                    admin apaga registros, escolhendo quais ou limpando tudo, e cada limpeza deixa um registro de quem
-                    limpou e quantos eram.</p>
+                    quem apagou problemas e sugestões, inclusive o que foi apagado: o texto fica guardado aqui.
+                    Ninguém consegue apagar ou mudar estes registros: cada um sai sozinho depois de 1 ano.</p>
                 <!-- busca, Quando, Quem, O que fez e Instituição: historico-filtros.js -->
                 <div id="historico-filtros"></div>
-                <!-- escolher quais registros apagar, ou limpar tudo (admin-comunidade.js) -->
-                <div id="historico-selecao" class="com-selecao" role="group" aria-label="Apagar registros do histórico"
-                    hidden>
-                    <label class="com-selecao-todos"><input type="checkbox" id="historico-selecionar-todos"> Selecionar
-                        todos os mostrados</label>
-                    <span id="historico-selecao-quantos" class="com-selecao-quantos" aria-live="polite">Nenhum
-                        selecionado</span>
-                    <button type="button" id="historico-apagar-selecionados" class="btn btn-secundario com-apagar"
-                        disabled>Apagar selecionados</button>
-                    <button type="button" id="historico-limpar-tudo" class="com-selecao-link com-limpar-tudo">Limpar todo
-                        o histórico</button>
-                </div>
-                <p id="historico-selecao-aviso" class="com-selecao-aviso" role="status" hidden></p>
                 <div class="tabela-container">
                     <table class="tabela-historico com-tabela">
                         <thead>

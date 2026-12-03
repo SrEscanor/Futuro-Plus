@@ -17,6 +17,8 @@ export async function registrarNoHistorico(registro) {
         email: 'admin@teste',
         em: new Date().toISOString()
     });
+    // como o módulo de verdade: a aba Histórico lê de novo na próxima vez
+    window.dispatchEvent(new Event('futuroplus-historico-mudou'));
 }
 
 export async function listarHistoricoUnidades({ quantos = 100, depois = null } = {}) {

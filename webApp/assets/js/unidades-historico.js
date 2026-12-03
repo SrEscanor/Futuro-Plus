@@ -11,7 +11,7 @@
 // por testes/unidades-historico-simulado.js, com as mesmas funções.
 import { auth, db } from './firebase-config.js';
 import { doc, serverTimestamp, setDoc } from 'firebase/firestore';
-import { paginaDoHistorico } from './historico-paginas.js';
+import { avisarQueOHistoricoMudou, paginaDoHistorico } from './historico-paginas.js';
 
 const HISTORICO = 'instituicoes_historico';
 
@@ -28,6 +28,7 @@ export async function registrarNoHistorico(registro) {
         email: usuario.email || '',
         em: serverTimestamp()
     });
+    avisarQueOHistoricoMudou();
 }
 
 // Uma página do histórico, do mais novo para o mais antigo: { registros,

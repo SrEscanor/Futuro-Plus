@@ -716,7 +716,7 @@ function carregarHistorico(filtros = null) {
         ]
     });
     if (filtros) historico.escolherFiltros(filtros);
-    historico.recarregar();
+    historico.abrir();
 }
 
 // As notícias próprias que esperam aprovação ficam no alto da aba Pendentes,

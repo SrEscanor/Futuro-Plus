@@ -193,7 +193,7 @@ function carregarHistorico() {
         busca: { dica: 'Título da notificação…', texto: (r) => `${r.titulo || ''} ${r.detalhe || ''}` },
         campos: [campoQuem(), campoAcao(ACOES_NOTIFICACAO)]
     });
-    historico.recarregar();
+    historico.abrir();
 }
 
 function abrirAba(aba) {

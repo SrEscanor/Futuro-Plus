@@ -2328,3 +2328,116 @@ tbody tr:hover {
     line-height: 1.5;
     color: var(--ink-soft);
 }
+
+/* ---- Históricos: "lido às" + Atualizar e as páginas (historico-filtros.js).
+   A aba guarda o que já leu; o botão lê de novo do banco. ---- */
+.filtros-historico-lido {
+    margin-left: auto;
+}
+
+.filtros-historico-atualizar {
+    padding: 5px 12px;
+    border: 1.5px solid var(--line);
+    border-radius: 99px;
+    background: var(--surface);
+    color: var(--blue-dark);
+    font: inherit;
+    font-size: 12.5px;
+    font-weight: 700;
+    cursor: pointer;
+}
+
+.filtros-historico-atualizar:hover:not(:disabled) {
+    border-color: var(--blue);
+}
+
+.filtros-historico-atualizar:disabled {
+    opacity: 0.6;
+    cursor: wait;
+}
+
+.historico-paginacao.paginacao {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin: 14px 4px 0;
+}
+
+.historico-paginacao.paginacao:empty {
+    display: none;
+    margin: 0;
+}
+
+.historico-paginacao .pagina-resumo {
+    font-size: 13px;
+    color: var(--ink-soft);
+}
+
+.historico-paginacao .pagina-resumo strong {
+    color: var(--ink);
+}
+
+.historico-paginacao .pagina-botoes {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+}
+
+.historico-paginacao .pagina-botao {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-width: 36px;
+    height: 36px;
+    padding: 0 10px;
+    border: 1.5px solid var(--line);
+    border-radius: 12px;
+    background: var(--surface);
+    color: var(--ink-soft);
+    font-family: 'Sora', 'Segoe UI', Arial, sans-serif;
+    font-size: 13px;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background 0.15s, color 0.15s, border-color 0.15s;
+}
+
+.historico-paginacao .pagina-botao:hover:not(:disabled) {
+    border-color: var(--blue);
+    color: var(--blue-dark);
+}
+
+.historico-paginacao .pagina-botao--ativo,
+.historico-paginacao .pagina-botao--ativo:hover:not(:disabled) {
+    border-color: var(--blue);
+    background: var(--blue);
+    color: #fff;
+}
+
+.historico-paginacao .pagina-botao--seta {
+    padding: 0 12px;
+    color: var(--blue-dark);
+}
+
+.historico-paginacao .pagina-botao:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.historico-paginacao .pagina-reticencias {
+    padding: 0 2px;
+    color: var(--ink-soft);
+}
+
+@media (max-width: 640px) {
+    .historico-paginacao.paginacao {
+        justify-content: center;
+    }
+
+    .historico-paginacao .pagina-seta-texto {
+        display: none;
+    }
+}

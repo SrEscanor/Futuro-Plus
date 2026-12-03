@@ -17,7 +17,7 @@ import {
     reauthenticateWithCredential, reauthenticateWithPopup
 } from 'firebase/auth';
 import { collection, doc, getDoc, runTransaction, serverTimestamp } from 'firebase/firestore';
-import { paginaDoHistorico } from './historico-paginas.js';
+import { avisarQueOHistoricoMudou, paginaDoHistorico } from './historico-paginas.js';
 
 export const DOCUMENTOS = {
     termos: { colecaoId: 'termos-de-uso', titulo: 'Termos de Uso' },
@@ -25,6 +25,11 @@ export const DOCUMENTOS = {
 };
 
 const HISTORICO = 'termos_historico';
+// cada registro novo avisa a aba Histórico que ela precisa ler de novo
+const novoRegistro = () => {
+    avisarQueOHistoricoMudou();
+    return doc(collection(db, HISTORICO));
+};
 
 // ========================================================
 // Login
@@ -130,7 +135,7 @@ export async function publicarDocumentos(lista) {
                 atualizadoPor: usuario.uid,
                 atualizadoPorEmail: usuario.email || ''
             });
-            transacao.set(doc(collection(db, HISTORICO)), {
+            transacao.set(novoRegistro(), {
                 documento: chave,
                 titulo: DOCUMENTOS[chave].titulo,
                 acao: 'publicou',

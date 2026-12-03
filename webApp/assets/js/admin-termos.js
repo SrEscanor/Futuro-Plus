@@ -201,7 +201,7 @@ function carregarHistorico() {
             }
         ]
     });
-    historico.recarregar();
+    historico.abrir();
 }
 
 // ========================================================

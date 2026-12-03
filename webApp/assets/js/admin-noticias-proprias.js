@@ -223,7 +223,7 @@ function carregarHistorico() {
         busca: { dica: 'Título da notícia…', texto: (r) => `${r.titulo || ''} ${r.detalhe || ''}` },
         campos: [campoQuem(), campoAcao(ACOES)]
     });
-    historico.recarregar();
+    historico.abrir();
 }
 
 function abrirAba(aba) {

@@ -24,6 +24,14 @@ function comDatasEmTexto(registro) {
     return pronto;
 }
 
+// Os módulos de dados chamam depois de gravar algo num histórico (ou de pedir
+// ao servidor algo que grava): a aba Histórico, que guarda o que já leu para
+// não gastar leitura, lê de novo na próxima vez que abrir (historico-filtros.js
+// escuta este evento).
+export function avisarQueOHistoricoMudou() {
+    window.dispatchEvent(new Event('futuroplus-historico-mudou'));
+}
+
 // onde: filtros de igualdade, como [['tipo', 'relato']] (cada combinação
 // precisa de um índice em firestore.indexes.json)
 export async function paginaDoHistorico(nomeDaColecao, { quantos = 100, depois = null, onde = [] } = {}) {

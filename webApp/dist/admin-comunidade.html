@@ -4,17 +4,18 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Futuro+ | Admin · Comunidade</title>
+    <title>Futuro+ | Admin · Comunidade</title>
     <link rel="icon" href="./favicon.ico" sizes="48x48">
     <link rel="icon" href="./favicon.svg" type="image/svg+xml">
     <link rel="apple-touch-icon" href="./apple-touch-icon.png">
-  <script type="module" crossorigin src="./assets/adminComunidade-KcTZdj5P.js"></script>
-  <link rel="modulepreload" crossorigin href="./assets/firebase-config-By58ORbN.js">
-  <link rel="modulepreload" crossorigin href="./assets/historico-filtros-B3K6mqMa.js">
-  <link rel="modulepreload" crossorigin href="./assets/noticias-proprias-util-DO1LdGB3.js">
-  <link rel="modulepreload" crossorigin href="./assets/admin-nav-contador-4lvZOWF8.js">
-  <link rel="stylesheet" crossorigin href="./assets/historico-filtros-BM5eDhcb.css">
-  <link rel="stylesheet" crossorigin href="./assets/adminComunidade-D0ndVbH-.css">
+  <script type="module" crossorigin src="./assets/adminComunidade-BJ5p76hQ.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/firebase-config-BstgCuOT.js">
+  <link rel="modulepreload" crossorigin href="./assets/paginacao-DpXuoZxp.js">
+  <link rel="modulepreload" crossorigin href="./assets/historico-filtros-B2QX6lUU.js">
+  <link rel="modulepreload" crossorigin href="./assets/noticias-proprias-util-BngrNihA.js">
+  <link rel="modulepreload" crossorigin href="./assets/admin-nav-contador-Cs9MSngz.js">
+  <link rel="stylesheet" crossorigin href="./assets/historico-filtros-BbFqgDSs.css">
+  <link rel="stylesheet" crossorigin href="./assets/adminComunidade-D5QyKMbe.css">
 </head>
 
 <body>
@@ -95,24 +96,10 @@
             <!-- ---------- HISTÓRICO: comunidade_historico, com filtros ---------- -->
             <div id="painel-historico" role="tabpanel" aria-labelledby="aba-historico" hidden>
                 <p class="historico-dica">Tudo o que acontece nos comentários, notas e dúvidas das instituições, e
-                    quem apagou problemas e sugestões, inclusive o que foi apagado: o texto fica guardado aqui. Só
-                    admin apaga registros, escolhendo quais ou limpando tudo, e cada limpeza deixa um registro de quem
-                    limpou e quantos eram.</p>
+                    quem apagou problemas e sugestões, inclusive o que foi apagado: o texto fica guardado aqui.
+                    Ninguém consegue apagar ou mudar estes registros: cada um sai sozinho depois de 1 ano.</p>
                 <!-- busca, Quando, Quem, O que fez e Instituição: historico-filtros.js -->
                 <div id="historico-filtros"></div>
-                <!-- escolher quais registros apagar, ou limpar tudo (admin-comunidade.js) -->
-                <div id="historico-selecao" class="com-selecao" role="group" aria-label="Apagar registros do histórico"
-                    hidden>
-                    <label class="com-selecao-todos"><input type="checkbox" id="historico-selecionar-todos"> Selecionar
-                        todos os mostrados</label>
-                    <span id="historico-selecao-quantos" class="com-selecao-quantos" aria-live="polite">Nenhum
-                        selecionado</span>
-                    <button type="button" id="historico-apagar-selecionados" class="btn btn-secundario com-apagar"
-                        disabled>Apagar selecionados</button>
-                    <button type="button" id="historico-limpar-tudo" class="com-selecao-link com-limpar-tudo">Limpar todo
-                        o histórico</button>
-                </div>
-                <p id="historico-selecao-aviso" class="com-selecao-aviso" role="status" hidden></p>
                 <div class="tabela-container">
                     <table class="tabela-historico com-tabela">
                         <thead>
@@ -131,7 +118,7 @@
             </div>
         </div>
     </main>
-
+
 </body>
 
 </html>

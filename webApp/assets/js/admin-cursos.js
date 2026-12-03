@@ -878,7 +878,7 @@ function carregarHistorico() {
             }
         ]
     });
-    historico.recarregar();
+    historico.abrir();
 }
 
 function abrirAba(aba, { focar = false } = {}) {

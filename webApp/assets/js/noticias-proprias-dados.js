@@ -30,13 +30,18 @@ import { prepararGravacao } from './noticias-proprias-util.js';
 import {
     DOC_DESTAQUES, DOC_FIXADAS, detalheComSaidaDasListas, mudarListaDeDestaques, mudarListaDeFixadas
 } from './destaques-util.js';
-import { paginaDoHistorico } from './historico-paginas.js';
+import { avisarQueOHistoricoMudou, paginaDoHistorico } from './historico-paginas.js';
 
 export { lerFixadas, mudarFixadas } from './noticias-dados.js';
 
 const PROPRIAS = 'noticias_proprias';
 const PUBLICADAS = 'noticias';
 const HISTORICO = 'noticias_proprias_historico';
+// cada registro novo avisa a aba Histórico que ela precisa ler de novo
+const novoRegistro = () => {
+    avisarQueOHistoricoMudou();
+    return doc(collection(db, HISTORICO));
+};
 const HISTORICO_DO_PAINEL_NOTICIAS = 'noticias_historico';
 
 const ENVIAR_IMAGEM_URL = (location.hostname === 'localhost' || location.hostname === '127.0.0.1')
@@ -190,7 +195,7 @@ export async function salvarNoticiaPropria(noticia, acao, opcoes = {}) {
         // a cópia do site só muda na aprovação ou quando sai do ar
         if (publica) escrita.set(doc(db, PUBLICADAS, id), publica);
         else if (publica === null) escrita.delete(doc(db, PUBLICADAS, id));
-        escrita.set(doc(collection(db, HISTORICO)),
+        escrita.set(novoRegistro(),
             registroDoHistorico(usuario, id, registro.titulo, acaoHistorico, detalheDoHistorico));
     };
 
@@ -220,7 +225,7 @@ export async function excluirNoticiaPropria(noticia) {
             'a notícia foi excluída');
         transacao.delete(doc(db, PROPRIAS, noticia.id));
         transacao.delete(doc(db, PUBLICADAS, noticia.id));
-        transacao.set(doc(collection(db, HISTORICO)), registroDoHistorico(usuario, noticia.id, noticia.titulo,
+        transacao.set(novoRegistro(), registroDoHistorico(usuario, noticia.id, noticia.titulo,
             'excluiu', detalheComSaidaDasListas('excluiu', '', tirou)));
         return tirou;
     });

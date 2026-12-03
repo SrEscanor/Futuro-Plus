@@ -20,7 +20,7 @@
 import { auth, db } from './firebase-config.js';
 import { onAuthStateChanged, signOut } from 'firebase/auth';
 import { Timestamp, collection, doc, getCountFromServer, getDoc, query, setDoc, where } from 'firebase/firestore';
-import { paginaDoHistorico } from './historico-paginas.js';
+import { avisarQueOHistoricoMudou, paginaDoHistorico } from './historico-paginas.js';
 
 const AVISOS = 'avisos_admin';
 const HISTORICO = 'comunidade_historico';
@@ -31,7 +31,6 @@ const enderecoDaFuncao = (nome) => ((location.hostname === 'localhost' || locati
 
 const RESOLVER_RELATO_URL = enderecoDaFuncao('resolver_relato');
 const APAGAR_RELATOS_URL = enderecoDaFuncao('apagar_relatos');
-const LIMPAR_HISTORICO_URL = enderecoDaFuncao('limpar_historico_comunidade');
 
 // manda para uma função do servidor com o login do admin; dá erro com a
 // mensagem do servidor (ou a padrão) quando não deu certo
@@ -95,15 +94,11 @@ export function resolverRelato(id, resolvido) {
 
 // "Apagar selecionados" (até 100 ids por vez): devolve { apagados }. O
 // Histórico ganha um registro com quem apagou e uma cópia de cada um.
-export function apagarRelatos(ids) {
-    return chamarFuncao(APAGAR_RELATOS_URL, { ids }, 'Não deu para apagar agora. Tente de novo.');
-}
-
-// Aba Histórico: "Apagar selecionados" ({ ids }, até 500 por vez) ou "Limpar
-// todo o histórico" ({ tudo: true }). Devolve { apagados }; no lugar fica um
-// registro de quem limpou (functions/comunidade.py, limpar_historico).
-export function limparHistorico(pedido) {
-    return chamarFuncao(LIMPAR_HISTORICO_URL, pedido, 'Não deu para apagar agora. Tente de novo.');
+export async function apagarRelatos(ids) {
+    const resposta = await chamarFuncao(APAGAR_RELATOS_URL, { ids }, 'Não deu para apagar agora. Tente de novo.');
+    // o servidor guardou no histórico quem apagou e uma cópia de cada um
+    avisarQueOHistoricoMudou();
+    return resposta;
 }
 
 // "Marcar tudo como visto": devolve a hora gravada (ISO)

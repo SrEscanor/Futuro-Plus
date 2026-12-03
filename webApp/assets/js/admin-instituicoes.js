@@ -1345,7 +1345,7 @@ function carregarHistorico() {
             }
         ]
     });
-    historicoDoPainel.recarregar();
+    historicoDoPainel.abrir();
 }
 
 function abrirAba(aba, { focar = false } = {}) {
